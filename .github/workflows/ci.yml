@@ -48,7 +48,16 @@ jobs:
           export REGISTRATION_MODE=open
           export BACKGROUND_JOBS_ENABLED=0
           export RUN_BACKGROUND_JOBS=0
-          pytest -q
+          set +e
+          pytest -q --tb=short > pytest-out.txt 2>&1
+          code=$?
+          set -e
+          {
+            echo '```'
+            tail -n 140 pytest-out.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
   compose:
     name: compose
