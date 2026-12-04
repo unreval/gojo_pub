@@ -272,7 +272,7 @@ def test_t3_isolation_and_t4_forged_owner(database, capsys):
         assert secret not in client.get('/period/records', headers=headers_b).text
         assert client.delete(f'/period/record/{period_id}', headers=headers_b).status_code == 404
         assert client.put(f'/tasks/{task_id}', json={'title': '改掉'}, headers=headers_b).status_code == 404
-        assert _sql('SELECT content FROM proactive_promise WHERE id = %s', (promise_id,), fetch=True)[0][0] == secret
+        assert _sql('SELECT context FROM proactive_promise WHERE id = %s', (promise_id,), fetch=True)[0][0] == secret
         assert _sql('SELECT title FROM char_schedule WHERE id = %s', (schedule_id,), fetch=True)[0][0] == secret
 
         from prompt import build_system_blocks
@@ -400,11 +400,12 @@ def test_t8_migration(database):
     _sql("INSERT INTO tasks (user_id, title) VALUES ('default', '旧待办')")
     _sql("INSERT INTO characters (id, name, core_prompt) VALUES ('old-char', '旧角色', 'persona')")
     backup = _backup()
+    before = _sql("SELECT count(*) FROM tasks WHERE user_id = 'default'", fetch=True)
     close_pool()
     try:
-        before = _sql("SELECT count(*) FROM tasks WHERE user_id = 'default'", fetch=True)
         module.main([])
         assert _sql("SELECT count(*) FROM tasks WHERE user_id = 'default'", fetch=True) == before
+        close_pool()
         module.main(['--apply'])
         assert _sql("SELECT count(*) FROM tasks WHERE user_id = 'default'", fetch=True) == [(0,)]
         assert _sql("SELECT user_id FROM tasks WHERE title = '旧待办'", fetch=True) == [('admin-1',)]

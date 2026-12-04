@@ -53,9 +53,17 @@ jobs:
           code=$?
           set -e
           if [ "$code" != 0 ]; then
-            tail -n 80 pytest-out.txt | while IFS= read -r line; do
-              echo "::error title=pytest::${line}"
-            done
+            python - <<'PY'
+import pathlib
+text = pathlib.Path('pytest-out.txt').read_text(errors='replace')
+keep = []
+for line in text.splitlines():
+    if line.startswith(('FAILED ', 'ERROR ', 'E ')) or 'Error' in line or 'SystemExit' in line:
+        keep.append(line.strip())
+message = ' || '.join(keep[:25])[:3500]
+pathlib.Path('pytest-fail.txt').write_text(message + '\n', encoding='utf-8')
+PY
+            echo "::error title=pytest::$(tr '\n' ' ' < pytest-fail.txt)"
           fi
           exit $code
 
