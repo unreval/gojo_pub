@@ -34,6 +34,7 @@ from user_memory import (
 )
 from memory_jobs import enqueue_private_extraction
 from characters import get_character
+from tts import tts_to_b64, transcribe_audio_b64
 from tasks import (
     find_duplicate_task,
     find_and_delete_tasks_by_keyword,
