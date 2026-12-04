@@ -53,16 +53,7 @@ jobs:
           code=$?
           set -e
           if [ "$code" != 0 ]; then
-            python - <<'PY'
-import pathlib
-text = pathlib.Path('pytest-out.txt').read_text(errors='replace')
-keep = []
-for line in text.splitlines():
-    if line.startswith(('FAILED ', 'ERROR ', 'E ')) or 'Error' in line or 'SystemExit' in line:
-        keep.append(line.strip())
-message = ' || '.join(keep[:25])[:3500]
-pathlib.Path('pytest-fail.txt').write_text(message + '\n', encoding='utf-8')
-PY
+            python -c 'import pathlib; text=pathlib.Path("pytest-out.txt").read_text(errors="replace"); keep=[ln.strip() for ln in text.splitlines() if ln.startswith(("FAILED ","ERROR ","E ")) or "Error" in ln or "SystemExit" in ln]; pathlib.Path("pytest-fail.txt").write_text(" || ".join(keep[:25])[:3500])'
             echo "::error title=pytest::$(tr '\n' ' ' < pytest-fail.txt)"
           fi
           exit $code
@@ -76,12 +67,11 @@ PY
 
       - name: 生成 deploy/.env
         run: |
-          python3 - <<'PY'
+          python3 -c 'import textwrap; exec(textwrap.dedent("""
           import secrets
           from pathlib import Path
           src = Path("deploy/.env.example")
           text = src.read_text(encoding="utf-8")
-          # 密码只在这次运行里生成，不写进仓库。LLM 相关 key 强制留空。
           password = secrets.token_hex(16)
           database_url = "postgresql://gojo:" + password + "@db:5432/gojo"
           repl = {
@@ -115,8 +105,8 @@ PY
           for key, value in repl.items():
               if key not in seen:
                   lines.append(f"{key}={value}")
-          Path("deploy/.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
-          PY
+          Path("deploy/.env").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+          """))'
 
       - name: 启动 Compose
         run: |
