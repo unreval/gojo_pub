@@ -49,14 +49,12 @@ jobs:
           export BACKGROUND_JOBS_ENABLED=0
           export RUN_BACKGROUND_JOBS=0
           set +e
-          pytest -q --tb=short > pytest-out.txt 2>&1
+          pytest -q --tb=line > pytest-out.txt 2>&1
           code=$?
           set -e
-          {
-            echo '```'
-            tail -n 140 pytest-out.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          tail -n 40 pytest-out.txt | while IFS= read -r line; do
+            echo "::error title=pytest::${line}"
+          done
           exit $code
 
   compose:
