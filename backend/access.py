@@ -43,7 +43,7 @@ def require_character_template(user, character_id, write=False):
         else:
             allowed = char['owner_id'] == user['id']
     else:
-        allowed = char['is_public'] or char['owner_id'] == user['id'] or _is_admin(user)
+        allowed = char['is_public'] or char['owner_id'] == user['id']
     if not allowed:
         raise HTTPException(404, 'not found')
     return char

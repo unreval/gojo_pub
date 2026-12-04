@@ -151,12 +151,37 @@ def _claim_one():
         conn.close()
 
 
+def _defer_job(job_id, last_error):
+    """放回 pending，并退回这次领取扣掉的尝试次数。额度第二天恢复后还能再跑。"""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            '''UPDATE memory_jobs
+               SET status = 'pending',
+                   last_error = %s,
+                   attempts = GREATEST(attempts - 1, 0),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s''',
+            (last_error, job_id),
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+
+
 def _run_job(row):
     job_id, kind, user_id, character_id, user_text, assistant_text, extra_json, attempts = row
-    from bg_budget import claim_bg_run
-    if not claim_bg_run(user_id, 'memory_extract', f'memory_job:{job_id}', count_user_limit=False):
-        _set_status(job_id, 'skipped', 'budget')
-        return
+    from bg_budget import decide_bg_run
+    reason = decide_bg_run(user_id, 'memory_extract', f'memory_job:{job_id}', count_user_limit=False)
+    if reason in ('disabled', 'banned'):
+        _set_status(job_id, 'skipped', reason)
+        return 'skipped'
+    if reason != 'ok':
+        _defer_job(job_id, 'budget')
+        return 'defer'
     try:
         ok = False
         if kind == 'group':
@@ -197,7 +222,9 @@ def _loop():
         try:
             row = _claim_one()
             if row:
-                _run_job(row)
+                if _run_job(row) == 'defer':
+                    # 额度不够时任务已放回 pending。停一会儿，避免马上又领到同一条。
+                    _WAKE.wait(timeout=60.0)
                 continue
             _WAKE.wait(timeout=2.0)
             _WAKE.clear()

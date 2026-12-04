@@ -326,6 +326,115 @@ def test_t6_admin_bootstrap_once(database, capsys, monkeypatch):
         assert _sql('SELECT user_id FROM admin_bootstrap', fetch=True) == [(legacy,)]
 
 
+def test_admin_bind_ignores_registration_mode(database, capsys, monkeypatch):
+    monkeypatch.setenv('REGISTRATION_MODE', 'invite')
+    monkeypatch.setenv('ADMIN_EMAIL', 'owner@example.com')
+    monkeypatch.setenv('ADMIN_LEGACY_USER_ID', 'user_mofpiyd7442ia7')
+    with TestClient(_app()) as client:
+        admin = _login(client, 'owner@example.com', capsys)
+        assert admin['user']['id'] == 'user_mofpiyd7442ia7'
+        assert admin['user']['role'] == 'admin'
+        email = f'nope-{uuid.uuid4().hex[:8]}@example.com'
+        code = _code(client, email, capsys)
+        refused = client.post('/auth/verify', json={'email': email, 'code': code})
+        assert refused.status_code == 403
+        assert _sql('SELECT count(*) FROM users WHERE email = %s', (email,), fetch=True) == [(0,)]
+
+
+def test_admin_cannot_read_another_users_private_character(database, capsys, monkeypatch):
+    monkeypatch.setenv('ADMIN_EMAIL', 'owner@example.com')
+    monkeypatch.setenv('ADMIN_LEGACY_USER_ID', 'user_mofpiyd7442ia7')
+    _sql("INSERT INTO users (id, email) VALUES ('u_other', 'other-private@example.com')")
+    _sql(
+        '''INSERT INTO characters (id, name, core_prompt, owner_id, is_public)
+           VALUES ('secret-char', '秘密', 'hidden persona', 'u_other', false)'''
+    )
+    with TestClient(_app()) as client:
+        admin = _login(client, 'owner@example.com', capsys)
+        assert admin['user']['role'] == 'admin'
+        response = client.get('/characters/secret-char', headers=_auth(admin['token']))
+        assert response.status_code == 404
+
+
+def test_memory_extract_runs_after_llm_cap_is_full(database, monkeypatch):
+    from bg_budget import claim_bg_run
+    import memory_jobs
+    import user_memory
+    user_id = 'u_memcap'
+    _sql(
+        "INSERT INTO users (id, email, role, status) VALUES (%s, %s, 'user', 'active')",
+        (user_id, 'memcap@example.com'),
+    )
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '1')
+    monkeypatch.setenv('BG_GLOBAL_LLM_CALLS_PER_DAY', '2')
+    assert claim_bg_run(user_id, 'proactive', 'proactive:cap') is True
+    assert claim_bg_run(user_id, 'diary', 'diary:cap') is True
+    assert claim_bg_run(user_id, 'proactive', 'proactive:over') is False
+    assert claim_bg_run(user_id, 'diary', 'diary:over') is False
+    called = []
+    monkeypatch.setattr(
+        user_memory, 'extract_and_save_memory', lambda *_a, **_k: called.append(True) or True,
+    )
+    job_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', %s, 'budget-char', 'hi', 'yo', 'pending') RETURNING id''',
+        (user_id,),
+        fetch=True,
+    )[0][0]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) != 'defer'
+    assert called == [True]
+    assert _sql('SELECT status FROM memory_jobs WHERE id = %s', (job_id,), fetch=True) == [('done',)]
+
+    monkeypatch.setenv('BG_GLOBAL_MEMORY_JOBS_PER_DAY', '0')
+    blocked_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', %s, 'budget-char', 'later', 'yo', 'pending') RETURNING id''',
+        (user_id,),
+        fetch=True,
+    )[0][0]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) == 'defer'
+    assert _sql(
+        'SELECT status, last_error, attempts FROM memory_jobs WHERE id = %s',
+        (blocked_id,),
+        fetch=True,
+    ) == [('pending', 'budget', 0)]
+
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '0')
+    assert memory_jobs._run_job(memory_jobs._claim_one()) == 'skipped'
+    assert _sql('SELECT status, last_error FROM memory_jobs WHERE id = %s', (blocked_id,), fetch=True) == [
+        ('skipped', 'disabled'),
+    ]
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '1')
+    _sql("INSERT INTO users (id, email, status) VALUES ('u_mem_banned', 'mem-banned@example.com', 'banned')")
+    banned_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', 'u_mem_banned', 'budget-char', 'no', 'yo', 'pending') RETURNING id''',
+        fetch=True,
+    )[0][0]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) == 'skipped'
+    assert _sql('SELECT status, last_error FROM memory_jobs WHERE id = %s', (banned_id,), fetch=True) == [
+        ('skipped', 'banned'),
+    ]
+
+
+def test_send_code_logs_mail_failure_without_the_code(database, monkeypatch, caplog):
+    import logging
+    import mailer
+
+    def boom(_email, code):
+        raise RuntimeError('smtp down code=' + code)
+
+    monkeypatch.setattr(mailer, 'send_login_code', boom)
+    email = f'mail-{uuid.uuid4().hex[:8]}@example.com'
+    with caplog.at_level(logging.ERROR):
+        with TestClient(_app()) as client:
+            response = client.post('/auth/send-code', json={'email': email})
+    assert response.status_code == 200 and response.json() == {'ok': True}
+    assert email in caplog.text
+    assert 'RuntimeError' in caplog.text
+    assert 'code=' not in caplog.text
+
+
 def test_t7_background_budget(database, monkeypatch):
     from bg_budget import claim_bg_run
     import memory_jobs
@@ -339,7 +448,7 @@ def test_t7_background_budget(database, monkeypatch):
     assert claim_bg_run(user_id, 'proactive', 'proactive:c:2026-12-04') is True
     assert claim_bg_run(user_id, 'proactive', 'proactive:d:2026-12-04') is False
     monkeypatch.setenv('BG_GLOBAL_LLM_CALLS_PER_DAY', '3')
-    assert claim_bg_run(user_id, 'memory_extract', 'memory_job:1', count_user_limit=False) is False
+    assert claim_bg_run(user_id, 'memory_extract', 'memory_job:1', count_user_limit=False) is True
 
     _sql("INSERT INTO users (id, email, status) VALUES ('u_banned', 'banned@example.com', 'banned')")
     assert claim_bg_run('u_banned', 'diary', 'diary:c:2026-12-04') is False

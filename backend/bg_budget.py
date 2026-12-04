@@ -38,19 +38,34 @@ def _limit_for(kind):
 
 def claim_bg_run(user_id, kind, run_key, count_user_limit=True):
     """全部通过才返回 True。调用方必须在真正请求 LLM 之前调用。"""
+    return decide_bg_run(user_id, kind, run_key, count_user_limit=count_user_limit) == 'ok'
+
+
+def decide_bg_run(user_id, kind, run_key, count_user_limit=True):
+    """返回 ok，或 disabled / banned / missing / inactive / user_limit / global_limit / duplicate。"""
     if os.environ.get('BACKGROUND_JOBS_ENABLED') != '1':
-        return False
+        return 'disabled'
     today = datetime.now(CN_TZ).date()
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT status FROM users WHERE id = %s', (user_id,))
-        row = cur.fetchone()
-        if not row or row[0] != 'active':
+
+        def stop(reason):
             conn.rollback()
             cur.close()
             conn.close()
-            return False
+            return reason
+
+        cur.execute('SELECT status FROM users WHERE id = %s', (user_id,))
+        row = cur.fetchone()
+        if not row:
+            return stop('missing')
+        if row[0] == 'banned':
+            return stop('banned')
+        if row[0] != 'active':
+            return stop('inactive')
+        day_number = int(today.strftime('%Y%m%d'))
+        cur.execute('SELECT pg_advisory_xact_lock(%s, %s)', (_LOCK_NS, day_number))
         per_user = _limit_for(kind) if count_user_limit else None
         if per_user is not None:
             cur.execute(
@@ -59,19 +74,23 @@ def claim_bg_run(user_id, kind, run_key, count_user_limit=True):
                 (user_id, kind, today),
             )
             if cur.fetchone()[0] >= per_user:
-                conn.rollback()
-                cur.close()
-                conn.close()
-                return False
-        day_number = int(today.strftime('%Y%m%d'))
-        cur.execute('SELECT pg_advisory_xact_lock(%s, %s)', (_LOCK_NS, day_number))
-        cur.execute('SELECT COUNT(*) FROM bg_task_runs WHERE run_date = %s', (today,))
-        global_limit = int(os.environ.get('BG_GLOBAL_LLM_CALLS_PER_DAY', '300'))
+                return stop('user_limit')
+        if kind == 'memory_extract':
+            global_limit = int(os.environ.get('BG_GLOBAL_MEMORY_JOBS_PER_DAY', '5000'))
+            cur.execute(
+                '''SELECT COUNT(*) FROM bg_task_runs
+                   WHERE run_date = %s AND kind = %s''',
+                (today, 'memory_extract'),
+            )
+        else:
+            global_limit = int(os.environ.get('BG_GLOBAL_LLM_CALLS_PER_DAY', '300'))
+            cur.execute(
+                '''SELECT COUNT(*) FROM bg_task_runs
+                   WHERE run_date = %s AND kind <> %s''',
+                (today, 'memory_extract'),
+            )
         if cur.fetchone()[0] >= global_limit:
-            conn.rollback()
-            cur.close()
-            conn.close()
-            return False
+            return stop('global_limit')
         cur.execute(
             '''INSERT INTO bg_task_runs (user_id, kind, run_key, run_date)
                VALUES (%s, %s, %s, %s)
@@ -79,15 +98,11 @@ def claim_bg_run(user_id, kind, run_key, count_user_limit=True):
                RETURNING user_id''',
             (user_id, kind, run_key, today),
         )
-        inserted = cur.fetchone()
-        if not inserted:
-            conn.rollback()
-            cur.close()
-            conn.close()
-            return False
+        if not cur.fetchone():
+            return stop('duplicate')
         conn.commit()
         cur.close()
         conn.close()
-        return True
+        return 'ok'
     finally:
         conn.close()

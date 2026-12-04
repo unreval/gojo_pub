@@ -170,7 +170,7 @@ P1-A 和 P1-B 要一起部署。迁移脚本跑完之前不要把 `REGISTRATION_
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-第一次把作者账号绑成管理员：先把 `REGISTRATION_MODE` 临时改成 `allowlist`，`REGISTRATION_ALLOWLIST` 只写 `ADMIN_EMAIL`，`ADMIN_LEGACY_USER_ID` 写作者的旧 id。用这个邮箱登录一次。`admin_bootstrap` 写入之后，这两个环境变量就不再起作用，再改也不会重新认领。然后把 `REGISTRATION_MODE` 改回 `invite`。`invite` 模式下，还没有邀请码时新用户登不进去，所以不要指望第一次绑定能走邀请码。
+第一次把作者账号绑成管理员：`REGISTRATION_MODE` 保持 `invite` 即可。写上 `ADMIN_EMAIL` 和 `ADMIN_LEGACY_USER_ID`，用这个邮箱登录一次。这次绑定不看邀请码，也不看注册模式。`admin_bootstrap` 写入之后，这两个环境变量就不再起作用，再改也不会重新认领。别的新邮箱在 `invite` 模式下仍然要邀请码。
 
 `BACKGROUND_JOBS_ENABLED` 默认是 0。确认下面的迁移之后，再手动改成 1。
 

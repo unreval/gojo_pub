@@ -1,6 +1,7 @@
 """邮箱验证码登录。发码接口一律只返回 ok，避免探测邮箱是否注册。"""
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import uuid
@@ -103,8 +104,10 @@ def send_code(data: dict, request: Request):
     try:
         from mailer import send_login_code
         send_login_code(email, code)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).error(
+            'send code failed email=%s error=%s', email, type(exc).__name__,
+        )
     return JSONResponse({'ok': True})
 
 
@@ -240,7 +243,7 @@ def verify_code(data: dict, request: Request):
             conn.close()
             token = issue_token(created[0], created[3])
             return JSONResponse({'token': token, 'user': {'id': created[0], 'email': created[1], 'role': created[2]}})
-        if not _allow_new_user(cur, email, created[0], invite_code):
+        if role != 'admin' and not _allow_new_user(cur, email, created[0], invite_code):
             conn.rollback()
             cur.close()
             conn.close()
