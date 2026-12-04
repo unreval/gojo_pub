@@ -209,6 +209,7 @@
   "memory_jobs": [
     "assistant_text",
     "attempts",
+    "available_at",
     "character_id",
     "created_at",
     "extra_json",

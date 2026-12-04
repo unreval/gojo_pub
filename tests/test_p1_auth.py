@@ -5,6 +5,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -393,11 +394,14 @@ def test_memory_extract_runs_after_llm_cap_is_full(database, monkeypatch):
         fetch=True,
     )[0][0]
     assert memory_jobs._run_job(memory_jobs._claim_one()) == 'defer'
-    assert _sql(
-        'SELECT status, last_error, attempts FROM memory_jobs WHERE id = %s',
+    status, last_error, attempts, available_at = _sql(
+        'SELECT status, last_error, attempts, available_at FROM memory_jobs WHERE id = %s',
         (blocked_id,),
         fetch=True,
-    ) == [('pending', 'budget', 0)]
+    )[0]
+    assert (status, last_error, attempts) == ('pending', 'budget', 0)
+    assert _is_next_midnight(available_at)
+    _sql('UPDATE memory_jobs SET available_at = NULL WHERE id = %s', (blocked_id,))
 
     monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '0')
     assert memory_jobs._run_job(memory_jobs._claim_one()) == 'skipped'
@@ -415,6 +419,161 @@ def test_memory_extract_runs_after_llm_cap_is_full(database, monkeypatch):
     assert _sql('SELECT status, last_error FROM memory_jobs WHERE id = %s', (banned_id,), fetch=True) == [
         ('skipped', 'banned'),
     ]
+
+
+def _is_next_midnight(value):
+    from datetime import datetime, timedelta
+    from config import CN_TZ
+    got = value if value.tzinfo is not None else value.replace(tzinfo=CN_TZ)
+    got = got.astimezone(CN_TZ).replace(microsecond=0)
+    tomorrow = datetime.now(CN_TZ).date() + timedelta(days=1)
+    expected = datetime(tomorrow.year, tomorrow.month, tomorrow.day, tzinfo=CN_TZ)
+    return got == expected
+
+
+def _wait_until(predicate, timeout=5):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return
+        time.sleep(0.05)
+    raise AssertionError('timed out')
+
+
+def _stop_memory_worker():
+    import memory_jobs
+    memory_jobs._STOP.set()
+    memory_jobs._WAKE.set()
+    thread = memory_jobs._THREAD
+    if thread is not None:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    memory_jobs._THREAD = None
+    memory_jobs._STOP.clear()
+
+
+def test_memory_retry_after_error_is_not_deferred(database, monkeypatch):
+    import memory_jobs
+    import user_memory
+    user_id = 'u_retry'
+    _sql(
+        "INSERT INTO users (id, email, role, status) VALUES (%s, %s, 'user', 'active')",
+        (user_id, 'retry@example.com'),
+    )
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '1')
+    calls = {'n': 0}
+
+    def flaky(*_args, **_kwargs):
+        calls['n'] += 1
+        if calls['n'] == 1:
+            raise RuntimeError('boom')
+        return True
+
+    monkeypatch.setattr(user_memory, 'extract_and_save_memory', flaky)
+    job_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', %s, 'retry-char', 'hi', 'yo', 'pending') RETURNING id''',
+        (user_id,),
+        fetch=True,
+    )[0][0]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) is None
+    status, available_at = _sql(
+        'SELECT status, available_at FROM memory_jobs WHERE id = %s', (job_id,), fetch=True,
+    )[0]
+    assert status == 'pending'
+    assert available_at is None
+    assert memory_jobs._run_job(memory_jobs._claim_one()) is None
+    assert calls['n'] == 2
+    assert _sql('SELECT status, available_at FROM memory_jobs WHERE id = %s', (job_id,), fetch=True) == [
+        ('done', None),
+    ]
+
+
+def test_missing_user_job_is_skipped_and_other_user_finishes(database, monkeypatch):
+    import memory_jobs
+    import user_memory
+    _sql(
+        "INSERT INTO users (id, email, role, status) VALUES ('u_live', 'live@example.com', 'user', 'active')"
+    )
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '1')
+    monkeypatch.setattr(user_memory, 'extract_and_save_memory', lambda *_a, **_k: True)
+    missing_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', 'ghost', 'c', 'hi', 'yo', 'pending') RETURNING id''',
+        fetch=True,
+    )[0][0]
+    live_id = _sql(
+        '''INSERT INTO memory_jobs (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', 'u_live', 'c', 'hi', 'yo', 'pending') RETURNING id''',
+        fetch=True,
+    )[0][0]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) == 'skipped'
+    assert _sql('SELECT status, last_error FROM memory_jobs WHERE id = %s', (missing_id,), fetch=True) == [
+        ('skipped', 'missing'),
+    ]
+    assert memory_jobs._run_job(memory_jobs._claim_one()) is None
+    assert _sql('SELECT status FROM memory_jobs WHERE id = %s', (live_id,), fetch=True) == [('done',)]
+
+
+def test_deferred_job_is_not_reclaimed_while_the_cap_is_full(database, monkeypatch):
+    import memory_jobs
+    import user_memory
+    user_id = 'u_hold'
+    _sql(
+        "INSERT INTO users (id, email, role, status) VALUES (%s, %s, 'user', 'active')",
+        (user_id, 'hold@example.com'),
+    )
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED', '1')
+    monkeypatch.setenv('BG_GLOBAL_MEMORY_JOBS_PER_DAY', '1')
+    calls = []
+    monkeypatch.setattr(user_memory, 'extract_and_save_memory', lambda *_a, **_k: calls.append(1) or True)
+    claimed = []
+    real_claim = memory_jobs._claim_one
+
+    def wrapped():
+        row = real_claim()
+        if row:
+            claimed.append(row[0])
+        return row
+
+    monkeypatch.setattr(memory_jobs, '_claim_one', wrapped)
+    memory_jobs.start_memory_worker()
+    try:
+        done_id = memory_jobs.enqueue_private_extraction(user_id, 'hi', 'yo', 'hold-char')
+        _wait_until(lambda: _sql(
+            'SELECT status FROM memory_jobs WHERE id = %s', (done_id,), fetch=True,
+        ) == [('done',)])
+        deferred_id = memory_jobs.enqueue_private_extraction(user_id, 'later', 'yo', 'hold-char')
+        _wait_until(lambda: _sql(
+            'SELECT status, available_at FROM memory_jobs WHERE id = %s', (deferred_id,), fetch=True,
+        )[0][0] == 'pending' and _sql(
+            'SELECT available_at FROM memory_jobs WHERE id = %s', (deferred_id,), fetch=True,
+        )[0][0] is not None)
+        available_at = _sql(
+            'SELECT available_at FROM memory_jobs WHERE id = %s', (deferred_id,), fetch=True,
+        )[0][0]
+        assert _is_next_midnight(available_at)
+        assert claimed.count(deferred_id) == 1
+        extra = [
+            memory_jobs.enqueue_private_extraction(user_id, f'more-{i}', 'yo', 'hold-char')
+            for i in range(3)
+        ]
+        memory_jobs._WAKE.set()
+
+        def extras_are_waiting():
+            rows = _sql(
+                'SELECT status, available_at FROM memory_jobs WHERE id = ANY(%s) ORDER BY id',
+                (extra,),
+                fetch=True,
+            )
+            return len(rows) == 3 and all(status == 'pending' and moment is not None for status, moment in rows)
+
+        _wait_until(extras_are_waiting)
+        time.sleep(0.4)
+        assert claimed.count(deferred_id) == 1
+        assert calls == [1]
+    finally:
+        _stop_memory_worker()
 
 
 def test_send_code_logs_mail_failure_without_the_code(database, monkeypatch, caplog):
