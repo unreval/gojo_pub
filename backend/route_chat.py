@@ -15,7 +15,7 @@ import json
 import anthropic
 import config
 from character_lifecycle import character_work
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from ai_client import anthropic_create, extract_content_blocks
@@ -25,7 +25,8 @@ from utils import (
     ingest_model_output, sanitize_user_reply, contains_offline_marker,
     finalize_user_messages,
 )
-from tts import tts_to_b64, transcribe_audio_b64
+from auth import current_user
+from access import require_character_chat
 from prompt import build_system_blocks, log_cache_usage
 from user_memory import (
     save_short_memory, get_short_memory,
@@ -40,7 +41,7 @@ from tasks import (
 )
 from task_dedup import find_similar_task   # ★ 模糊去重：同时段+意思相近就算同一件事
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 # ★ 不再在模块级建 client——key 现在可以在 App 设置页里改，
 #   每次调用时按当前配置新建（见 _create_json）
 
@@ -318,10 +319,13 @@ def _start_relationship_update(user_id, character_id, user_text, full_jp,
 
 @router.post('/chat/text')
 @character_work
-def chat_text(data: dict):
+def chat_text(data: dict, user: dict = Depends(current_user)):
     user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     if not user_text:
         return JSONResponse({'error': 'no input'}, status_code=400)
@@ -629,10 +633,13 @@ STORY_SCENE = '''
 
 @router.post('/chat/story')
 @character_work
-def chat_story(data: dict):
+def chat_story(data: dict, user: dict = Depends(current_user)):
     user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     if not user_text:
         return JSONResponse({'error': 'no input'}, status_code=400)
@@ -707,11 +714,14 @@ def chat_story(data: dict):
 
 @router.post('/chat/proactive')
 @character_work
-def chat_proactive(data: dict):
-    user_id      = data.get('user_id', 'default')
+def chat_proactive(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
     task_title   = data.get('task_title', '')
     mode         = data.get('mode', 'remind')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     if not task_title:
         return JSONResponse({'error': 'no task'}, status_code=400)
@@ -780,11 +790,14 @@ VOICE_CALL_SCENE = '''
 
 @router.post('/chat/voice_text')
 @character_work
-def chat_voice_text(data: dict):
+def chat_voice_text(data: dict, user: dict = Depends(current_user)):
     """语音通话快速回复（Haiku，比 Sonnet 快 2-3 倍）"""
     user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     if not user_text:
         return JSONResponse({'error': 'no input'}, status_code=400)
@@ -851,10 +864,13 @@ VOICE_STORY_SCENE = '''
 
 @router.post('/chat/voice_story')
 @character_work
-def chat_voice_story(data: dict):
+def chat_voice_story(data: dict, user: dict = Depends(current_user)):
     user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     if not user_text:
         return JSONResponse({'error': 'no input'}, status_code=400)
@@ -921,9 +937,12 @@ def chat_voice_story(data: dict):
 
 @router.post('/chat/voice/proactive')
 @character_work
-def chat_voice_proactive(data: dict):
-    user_id         = data.get('user_id', 'default')
-    character_id    = data.get('character_id', DEFAULT_CHARACTER_ID)
+def chat_voice_proactive(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
     mode            = data.get('mode', 'idle')
     silence_seconds = int(data.get('silence_seconds', 15))
 

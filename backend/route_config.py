@@ -4,14 +4,15 @@
     from route_config import router as config_router
     app.include_router(config_router)
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 
 @router.get('/config/status')
-def config_status():
+def config_status(user: dict = Depends(current_user)):
     import config as cfg
 
     def has(*names):

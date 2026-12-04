@@ -8,8 +8,9 @@ from psycopg2.errors import LockNotAvailable, DeadlockDetected
 
 from character_deletion import PurgeBlocked, get_receipt, purge_character
 from db import get_conn
+from auth import current_user
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 
 def require_delete_admin(x_character_delete_key: str = Header(default='')):

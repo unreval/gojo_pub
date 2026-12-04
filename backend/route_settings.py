@@ -7,13 +7,14 @@
     GET  /settings   返回所有可改项当前值（密钥打码）
     PUT  /settings   传 {key: value, ...} 只改传过来的
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import config
 from db import get_conn
+from auth import require_admin
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_admin)])
 
 # 白名单：只有这些 key 允许通过 App 改
 ALLOWED = {
@@ -41,9 +42,9 @@ SECRETS = {'ANTHROPIC_KEY', 'DEEPSEEK_KEY', 'FISH_KEY', 'EMBED_API_KEY'}
 def _mask(v: str) -> str:
     if not v:
         return ''
-    if len(v) > 12:
-        return v[:8] + '****' + v[-4:]
-    return '****'
+    if len(v) <= 4:
+        return '****'
+    return '****' + v[-4:]
 
 
 @router.get('/settings')

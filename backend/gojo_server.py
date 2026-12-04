@@ -15,6 +15,7 @@ from characters import seed_all_characters
 
 # ── 路由 ──
 from route_accounting import router as accounting_router
+from route_auth import router as auth_router
 from route_avatar import router as avatar_router
 from route_character import router as character_router
 from route_character_deletion import router as character_deletion_router
@@ -39,11 +40,17 @@ from route_courses import router as courses_router
 from db_course import init_course_tables
 from relationship_db import init_relationship_tables
 
-app = FastAPI(title='GojoAssistant Simple')
+app = FastAPI(
+    title='GojoAssistant Simple',
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
+_cors_origins = [item.strip() for item in os.environ.get('CORS_ORIGINS', '').split(',') if item.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['*'],
+    allow_origins=_cors_origins,
     allow_methods=['*'],
     allow_headers=['*'],
 )
@@ -67,6 +74,10 @@ def init_all():
         from memory_jobs import init_memory_jobs_table
         init_deletion_metadata()
         init_db()
+        from auth_db import init_auth_tables
+        from bg_budget import init_bg_tables
+        init_auth_tables()
+        init_bg_tables()
         init_diary_tables()
         init_promise_table()
         init_schedule_table()          # ★ 角色日程表（"已读不回"依赖）
@@ -123,9 +134,17 @@ def start_background_jobs():
     except Exception as e:
         print(f'[startup] memory_jobs 启动失败：{e}')
 
+    try:
+        from auth_maintenance import start_auth_maintenance
+        start_auth_maintenance()
+    except Exception as e:
+        print(f'[startup] 登录限流清理启动失败：{e}')
+
 
 @app.on_event('startup')
 async def startup():
+    from auth import assert_runtime_config
+    assert_runtime_config()
     init_all()
     if config.RUN_BACKGROUND_JOBS == '1':
         start_background_jobs()
@@ -145,6 +164,7 @@ async def startup():
 
 
 # ── 注册路由 ──
+app.include_router(auth_router)
 app.include_router(character_router)
 app.include_router(character_deletion_router)
 app.include_router(avatar_router)

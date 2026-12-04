@@ -3,8 +3,9 @@ insights 用五条悟的人设,但显式跳过用户长短期记忆表,只喂财
 """
 import json
 import anthropic
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user
 
 from ai_client import anthropic_create
 from config import ANTHROPIC_KEY, DEFAULT_CHARACTER_ID, MODEL_JP_AUX
@@ -16,7 +17,7 @@ from accounting import (
 from characters import get_character, retrieve_character_memory
 from utils import extract_json
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
@@ -25,17 +26,18 @@ claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 # ══════════════════════════════════════════════
 
 @router.get('/accounts')
-def get_accounts(user_id: str = 'default'):
+def get_accounts(user: dict = Depends(current_user)):
+    user_id = user['id']
     return JSONResponse({'accounts': list_accounts(user_id)})
 
 
 @router.post('/accounts')
-def post_account(data: dict):
+def post_account(data: dict, user: dict = Depends(current_user)):
     name = (data.get('name') or '').strip()
     if not name:
         return JSONResponse({'error': 'name required'}, status_code=400)
     new_id = create_account(
-        user_id=data.get('user_id', 'default'),
+        user_id=user['id'],
         name=name,
         initial_balance=float(data.get('initial_balance', 0) or 0),
         icon=data.get('icon', '💰'),
@@ -45,15 +47,19 @@ def post_account(data: dict):
 
 
 @router.put('/accounts/{account_id}')
-def put_account(account_id: int, data: dict):
-    if not update_account(account_id, data):
+def put_account(account_id: int, data: dict, user: dict = Depends(current_user)):
+    n = update_account(account_id, data, user['id'])
+    if n is None:
         return JSONResponse({'error': 'nothing to update'}, status_code=400)
+    if n == 0:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True})
 
 
 @router.delete('/accounts/{account_id}')
-def del_account(account_id: int):
-    delete_account(account_id)
+def del_account(account_id: int, user: dict = Depends(current_user)):
+    if delete_account(account_id, user['id']) == 0:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True})
 
 
@@ -62,18 +68,19 @@ def del_account(account_id: int):
 # ══════════════════════════════════════════════
 
 @router.get('/accounting/records')
-def get_records(user_id: str = 'default', limit: int = 200):
+def get_records( limit: int = 200, user: dict = Depends(current_user)):
+    user_id = user['id']
     return JSONResponse({'records': list_records(user_id, limit=limit)})
 
 
 @router.post('/accounting/records')
-def post_record(data: dict):
+def post_record(data: dict, user: dict = Depends(current_user)):
     """
     创建一条记录。来源:
     (a) 前端手动加账 modal
     (b) 聊天里 pending_transaction 用户点了"记账"
     """
-    user_id = data.get('user_id', 'default')
+    user_id = user['id']
     account_id = data.get('account_id')
     type_ = data.get('type')
     desc = (data.get('desc') or '').strip()
@@ -97,12 +104,15 @@ def post_record(data: dict):
         record_date=data.get('date'),      # 前端保证 YYYY-MM-DD
         record_time=data.get('time'),      # HH:MM 或 None
     )
+    if new_id is None:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True, 'id': new_id})
 
 
 @router.delete('/accounting/records/{record_id}')
-def del_record(record_id: int):
-    delete_record(record_id)
+def del_record(record_id: int, user: dict = Depends(current_user)):
+    if delete_record(record_id, user['id']) == 0:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True})
 
 
@@ -111,8 +121,8 @@ def del_record(record_id: int):
 # ══════════════════════════════════════════════
 
 @router.post('/accounting/transfer')
-def post_transfer(data: dict):
-    user_id = data.get('user_id', 'default')
+def post_transfer(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
     from_id = data.get('from_account_id')
     to_id = data.get('to_account_id')
     amount = data.get('amount')
@@ -136,6 +146,8 @@ def post_transfer(data: dict):
         record_date=data.get('date'),
         record_time=data.get('time'),
     )
+    if result is None:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True, **result})
 
 
@@ -146,8 +158,14 @@ def post_transfer(data: dict):
 # ══════════════════════════════════════════════
 
 @router.get('/accounting/insights')
-def get_insights(user_id: str = 'default',
-                       character_id: str = DEFAULT_CHARACTER_ID):
+def get_insights(
+                       character_id: str = None, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = (character_id or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    from access import require_character_chat
+    require_character_chat(user, character_id)
     summary = summary_last_n_days(user_id, days=30)
 
     if not summary['has_data']:

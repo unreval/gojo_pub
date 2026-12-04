@@ -63,6 +63,12 @@ def _enqueue(kind, user_id, character_id, user_text, assistant_text, extra_json)
     conn = get_conn()
     try:
         cur = conn.cursor()
+        cur.execute('SELECT status FROM users WHERE id = %s', (user_id,))
+        user = cur.fetchone()
+        if user and user[0] == 'banned':
+            cur.close()
+            conn.close()
+            return None
         cur.execute(
         '''INSERT INTO memory_jobs
            (kind, user_id, character_id, user_text, assistant_text, extra_json, status)
@@ -147,6 +153,10 @@ def _claim_one():
 
 def _run_job(row):
     job_id, kind, user_id, character_id, user_text, assistant_text, extra_json, attempts = row
+    from bg_budget import claim_bg_run
+    if not claim_bg_run(user_id, 'memory_extract', f'memory_job:{job_id}', count_user_limit=False):
+        _set_status(job_id, 'skipped', 'budget')
+        return
     try:
         ok = False
         if kind == 'group':

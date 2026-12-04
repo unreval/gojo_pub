@@ -38,7 +38,17 @@ jobs:
           # 且要求主机是 127.0.0.1、库名是 postgres。fork 那条删除测试在 ubuntu 上会一起跑。
           DATABASE_URL: postgresql://gojo@127.0.0.1:5432/gojo
           TEST_POSTGRES_ADMIN_DSN: postgresql://gojo@127.0.0.1:5432/postgres
-        run: pytest -q
+        run: |
+          python -c "import secrets; open('ci-secrets.env','w').write('JWT_SECRET='+secrets.token_hex(32)+'\nAUTH_CODE_PEPPER='+secrets.token_hex(32)+'\n')"
+          set -a
+          . ./ci-secrets.env
+          set +a
+          rm -f ci-secrets.env
+          export AUTH_DEV_LOG_CODE=1
+          export REGISTRATION_MODE=open
+          export BACKGROUND_JOBS_ENABLED=0
+          export RUN_BACKGROUND_JOBS=0
+          pytest -q
 
   compose:
     name: compose
@@ -66,6 +76,11 @@ jobs:
               "FISH_KEY": "",
               "GROQ_KEY": "",
               "EMBED_API_KEY": "",
+              "JWT_SECRET": secrets.token_hex(32),
+              "AUTH_CODE_PEPPER": secrets.token_hex(32),
+              "AUTH_DEV_LOG_CODE": "0",
+              "REGISTRATION_MODE": "invite",
+              "BACKGROUND_JOBS_ENABLED": "0",
           }
           lines = []
           seen = set()
