@@ -23,6 +23,8 @@ PERSONAL_TABLES = (
     'settings', 'user_stats', 'tasks', 'accounts', 'accounting_records',
     'user_diary', 'push_token', 'period_records', 'courses', 'course_sessions',
     'course_exceptions', 'course_day_off',
+    'users', 'email_codes', 'auth_rate_events', 'invite_codes', 'admin_bootstrap',
+    'bg_task_runs',
 )
 METADATA_TABLES = ('character_tombstones', 'character_deletion_meta')
 
