@@ -100,7 +100,7 @@ def _create_json(model, max_tokens, system_blocks, messages):
                 'max_tokens': max_tokens,
                 'messages': ds_msgs,
             },
-            timeout=90,
+            timeout=60,
         )
         body = resp.text.strip()
         # ★ 诊断：中转 API 出问题时把真实返回打出来，否则只能看到 JSONDecodeError 猜不到原因
@@ -122,7 +122,7 @@ def _create_json(model, max_tokens, system_blocks, messages):
     api_key = config.get_setting('ANTHROPIC_KEY')
     if not api_key:
         raise RuntimeError('ANTHROPIC_KEY 未设置')
-    client = anthropic.Anthropic(api_key=api_key)
+    client = anthropic.Anthropic(api_key=api_key, timeout=60)
     response, raw = anthropic_create(
         client,
         model=model,
@@ -318,7 +318,7 @@ def _start_relationship_update(user_id, character_id, user_text, full_jp,
 
 @router.post('/chat/text')
 @character_work
-async def chat_text(data: dict):
+def chat_text(data: dict):
     user_text    = data.get('text', '')
     user_id      = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
@@ -544,20 +544,23 @@ async def chat_text(data: dict):
                 print(f'[{user_id}] 🔁 提醒已存在 task_id={task_id}，跳过新建')
             else:
                 conn = get_conn()
-                cur = conn.cursor()
-                cur.execute(
+                try:
+                    cur = conn.cursor()
+                    cur.execute(
                     '''INSERT INTO tasks (user_id, title, category, due_date, due_time, reminder_minutes)
                        VALUES (%s, %s, %s, %s, %s, %s) RETURNING id''',
                     (user_id, reminder_data['content'], '个人',
                      reminder_data['date'], reminder_data['time'], 0)
                 )
-                task_id = cur.fetchone()[0]
-                conn.commit()
-                cur.close()
-                conn.close()
-                reminder_data['task_id'] = task_id
-                reminder_data['duplicate'] = False
-                print(f'[{user_id}] ✅ 提醒已保存 task_id={task_id}')
+                    task_id = cur.fetchone()[0]
+                    conn.commit()
+                    cur.close()
+                    conn.close()
+                    reminder_data['task_id'] = task_id
+                    reminder_data['duplicate'] = False
+                    print(f'[{user_id}] ✅ 提醒已保存 task_id={task_id}')
+                finally:
+                    conn.close()
         except Exception as e:
             print(f'提醒保存失败：{e}')
 
@@ -626,7 +629,7 @@ STORY_SCENE = '''
 
 @router.post('/chat/story')
 @character_work
-async def chat_story(data: dict):
+def chat_story(data: dict):
     user_text    = data.get('text', '')
     user_id      = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
@@ -704,7 +707,7 @@ async def chat_story(data: dict):
 
 @router.post('/chat/proactive')
 @character_work
-async def chat_proactive(data: dict):
+def chat_proactive(data: dict):
     user_id      = data.get('user_id', 'default')
     task_title   = data.get('task_title', '')
     mode         = data.get('mode', 'remind')
@@ -777,7 +780,7 @@ VOICE_CALL_SCENE = '''
 
 @router.post('/chat/voice_text')
 @character_work
-async def chat_voice_text(data: dict):
+def chat_voice_text(data: dict):
     """语音通话快速回复（Haiku，比 Sonnet 快 2-3 倍）"""
     user_text    = data.get('text', '')
     user_id      = data.get('user_id', 'default')
@@ -848,7 +851,7 @@ VOICE_STORY_SCENE = '''
 
 @router.post('/chat/voice_story')
 @character_work
-async def chat_voice_story(data: dict):
+def chat_voice_story(data: dict):
     user_text    = data.get('text', '')
     user_id      = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
@@ -918,7 +921,7 @@ async def chat_voice_story(data: dict):
 
 @router.post('/chat/voice/proactive')
 @character_work
-async def chat_voice_proactive(data: dict):
+def chat_voice_proactive(data: dict):
     user_id         = data.get('user_id', 'default')
     character_id    = data.get('character_id', DEFAULT_CHARACTER_ID)
     mode            = data.get('mode', 'idle')
@@ -1021,7 +1024,7 @@ async def chat_voice_proactive(data: dict):
 # ─────────────────── Whisper 转录 ───────────────────
 
 @router.post('/transcribe')
-async def transcribe(data: dict):
+def transcribe(data: dict):
     audio_b64 = data.get('audio_base64', '')
     if not audio_b64:
         return JSONResponse({'error': 'no audio'}, status_code=400)

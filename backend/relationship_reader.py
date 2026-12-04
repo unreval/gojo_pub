@@ -353,8 +353,9 @@ def _top_friction_categories(friction: Dict, n: int = 3) -> List[str]:
 def compute_tone(user_id, character_id) -> Optional[str]:
     """最近若干条消息里各 tone_category 的比例，返回主导标签。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT tone_category, COUNT(*)
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT tone_category, COUNT(*)
                    FROM (SELECT tone_category FROM rel_interaction_stats
                          WHERE user_id = %s AND character_id = %s
                            AND tone_category IS NOT NULL
@@ -362,31 +363,34 @@ def compute_tone(user_id, character_id) -> Optional[str]:
                          LIMIT 30) sub
                    GROUP BY tone_category''',
                 (user_id, character_id))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    if not rows:
-        return None
-    total = sum(r[1] for r in rows)
-    if total == 0:
-        return None
-    rows.sort(key=lambda r: -r[1])
-    top = rows[0]
-    if top[1] / total >= 0.5:
-        mapping = {
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        if not rows:
+            return None
+        total = sum(r[1] for r in rows)
+        if total == 0:
+            return None
+        rows.sort(key=lambda r: -r[1])
+        top = rows[0]
+        if top[1] / total >= 0.5:
+            mapping = {
             'banter': '互怼型（损友调性）',
             'support': '支持型（温和陪伴）',
             'care': '照顾型（关照-被关照）',
         }
-        return mapping.get(top[0], top[0])
-    return '混合调性'
+            return mapping.get(top[0], top[0])
+        return '混合调性'
+    finally:
+        conn.close()
 
 
 def compute_reciprocity(user_id, character_id) -> Dict:
     """最近若干轮 is_reciprocal 的正负比例。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT is_reciprocal, COUNT(*)
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT is_reciprocal, COUNT(*)
                    FROM (SELECT is_reciprocal FROM rel_interaction_stats
                          WHERE user_id = %s AND character_id = %s
                            AND is_reciprocal IS NOT NULL
@@ -394,52 +398,57 @@ def compute_reciprocity(user_id, character_id) -> Dict:
                          LIMIT %s) sub
                    GROUP BY is_reciprocal''',
                 (user_id, character_id, RECIPROCITY_WINDOW_SIZE))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    pos = neg = 0
-    for is_reciprocal, cnt in rows:
-        if is_reciprocal:
-            pos += cnt
-        else:
-            neg += cnt
-    total = pos + neg
-    if total == 0:
-        return {'score': 0.0, 'desc': '（数据不足）'}
-    score = (pos - neg) / total
-    if score >= RECIPROCITY_POSITIVE_THRESHOLD:
-        return {'score': score, 'desc': '氛围偏正向（她多在配合/延伸）'}
-    if score <= RECIPROCITY_NEGATIVE_THRESHOLD:
-        return {'score': score, 'desc': '氛围偏冷（她多在拒绝/回避）'}
-    return {'score': score, 'desc': '中性（有来有回但没明显倾向）'}
+        pos = neg = 0
+        for is_reciprocal, cnt in rows:
+            if is_reciprocal:
+                pos += cnt
+            else:
+                neg += cnt
+        total = pos + neg
+        if total == 0:
+            return {'score': 0.0, 'desc': '（数据不足）'}
+        score = (pos - neg) / total
+        if score >= RECIPROCITY_POSITIVE_THRESHOLD:
+            return {'score': score, 'desc': '氛围偏正向（她多在配合/延伸）'}
+        if score <= RECIPROCITY_NEGATIVE_THRESHOLD:
+            return {'score': score, 'desc': '氛围偏冷（她多在拒绝/回避）'}
+        return {'score': score, 'desc': '中性（有来有回但没明显倾向）'}
+    finally:
+        conn.close()
 
 
 def compute_pursue_withdraw(user_id, character_id) -> Dict:
     """最近若干条 is_initiator 分布，判定是否有明显追逃模式。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT direction, is_initiator, COUNT(*)
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT direction, is_initiator, COUNT(*)
                    FROM (SELECT direction, is_initiator FROM rel_interaction_stats
                          WHERE user_id = %s AND character_id = %s
                          ORDER BY timestamp DESC
                          LIMIT %s) sub
                    GROUP BY direction, is_initiator''',
                 (user_id, character_id, PURSUE_WITHDRAW_WINDOW_SIZE))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    user_init = sum(cnt for d, init, cnt in rows if d == 'user' and init)
-    char_init = sum(cnt for d, init, cnt in rows if d == 'character' and init)
-    total = user_init + char_init
-    if total < 5:
-        return {'pattern': None}
-    user_ratio = user_init / total
-    if user_ratio >= PURSUE_WITHDRAW_IMBALANCE_THRESHOLD:
-        return {'pattern': 'user_pursue',
+        user_init = sum(cnt for d, init, cnt in rows if d == 'user' and init)
+        char_init = sum(cnt for d, init, cnt in rows if d == 'character' and init)
+        total = user_init + char_init
+        if total < 5:
+            return {'pattern': None}
+        user_ratio = user_init / total
+        if user_ratio >= PURSUE_WITHDRAW_IMBALANCE_THRESHOLD:
+            return {'pattern': 'user_pursue',
                 'desc': '她最近在主动靠近（发起次数明显偏多），你按自己节奏回应即可'}
-    if user_ratio <= 1 - PURSUE_WITHDRAW_IMBALANCE_THRESHOLD:
-        return {'pattern': 'user_withdraw',
+        if user_ratio <= 1 - PURSUE_WITHDRAW_IMBALANCE_THRESHOLD:
+            return {'pattern': 'user_withdraw',
                 'desc': '她最近相对被动（发起次数明显偏少），可能是她的节奏，不一定是关系变冷'}
-    return {'pattern': None}
+        return {'pattern': None}
+    finally:
+        conn.close()

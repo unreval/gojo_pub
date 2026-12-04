@@ -1,0 +1,155 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: gojo
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: gojo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gojo -d gojo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt -r tests/requirements.txt
+
+      - name: 运行测试
+        env:
+          # 测试值，不是真实密钥。conftest 只用 TEST_POSTGRES_ADMIN_DSN 建一次性库，
+          # 且要求主机是 127.0.0.1、库名是 postgres。fork 那条删除测试在 ubuntu 上会一起跑。
+          DATABASE_URL: postgresql://gojo@127.0.0.1:5432/gojo
+          TEST_POSTGRES_ADMIN_DSN: postgresql://gojo@127.0.0.1:5432/postgres
+        run: pytest -q
+
+  compose:
+    name: compose
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 生成 deploy/.env
+        run: |
+          python3 - <<'PY'
+          import secrets
+          from pathlib import Path
+          src = Path("deploy/.env.example")
+          text = src.read_text(encoding="utf-8")
+          # 密码只在这次运行里生成，不写进仓库。LLM 相关 key 强制留空。
+          password = secrets.token_hex(16)
+          database_url = "postgresql://gojo:" + password + "@db:5432/gojo"
+          repl = {
+              "POSTGRES_PASSWORD": password,
+              "DATABASE_URL": database_url,
+              "SITE_DOMAIN": "localhost",
+              "ANTHROPIC_KEY": "",
+              "DEEPSEEK_KEY": "",
+              "FISH_KEY": "",
+              "GROQ_KEY": "",
+              "EMBED_API_KEY": "",
+          }
+          lines = []
+          seen = set()
+          for line in text.splitlines():
+              stripped = line.strip()
+              if not stripped or stripped.startswith("#") or "=" not in line:
+                  lines.append(line)
+                  continue
+              key = line.split("=", 1)[0]
+              if key in repl:
+                  lines.append(f"{key}={repl[key]}")
+                  seen.add(key)
+              else:
+                  lines.append(line)
+          for key, value in repl.items():
+              if key not in seen:
+                  lines.append(f"{key}={value}")
+          Path("deploy/.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: 启动 Compose
+        run: |
+          set -euo pipefail
+          compose() {
+            docker compose --project-directory deploy -f deploy/docker-compose.yml "$@"
+          }
+          if ! compose up -d --build --wait --wait-timeout 180; then
+            echo "完整栈启动失败，改为只启动 db、app、worker（caddy 在 localhost 签不了证书时会这样）"
+            compose up -d --build --wait --wait-timeout 180 db app worker
+          fi
+
+      - name: 检查 health
+        run: |
+          set -euo pipefail
+          compose() {
+            docker compose --project-directory deploy -f deploy/docker-compose.yml "$@"
+          }
+          for _ in $(seq 1 36); do
+            if compose exec -T app python -c "import urllib.request; r=urllib.request.urlopen('http://localhost:8080/health', timeout=10); assert r.status == 200; print(r.read().decode())"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "app 容器内 /health 没有返回 200"
+          exit 1
+
+      - name: 检查后台任务日志
+        run: |
+          set -euo pipefail
+          compose() {
+            docker compose --project-directory deploy -f deploy/docker-compose.yml "$@"
+          }
+          app_logs="$(compose logs app)"
+          forbidden=(
+            "[diary_scheduler] 日记常驻排程已启动"
+            "[proactive] 主动排程已启动"
+            "[memory_jobs] worker 已启动"
+          )
+          for line in "${forbidden[@]}"; do
+            if grep -F "$line" <<<"$app_logs"; then
+              echo "app 日志出现了后台任务启动行: $line"
+              exit 1
+            fi
+          done
+          for _ in $(seq 1 36); do
+            if compose logs worker | grep -F "[worker] 后台任务已启动"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "worker 日志里没有 [worker] 后台任务已启动"
+          exit 1
+
+      - name: 运行备份
+        run: |
+          set -euo pipefail
+          bash deploy/backup.sh
+          mapfile -t dumps < <(find deploy/backups -name '*.dump' -type f -size +0c)
+          if [[ ${#dumps[@]} -eq 0 ]]; then
+            echo "deploy/backups/ 下没有非空的 .dump"
+            exit 1
+          fi
+          wc -c "${dumps[@]}"
+
+      - name: 打印容器日志
+        if: always()
+        run: docker compose --project-directory deploy -f deploy/docker-compose.yml logs --no-color db app worker || true

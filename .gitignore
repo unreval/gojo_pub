@@ -5,6 +5,7 @@ config.json
 # 数据库
 data.db
 *.db-journal
+deploy/backups/
 
 # Python
 __pycache__/

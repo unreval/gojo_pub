@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.post('/tts/resynth')
-async def resynth(data: dict):
+def resynth(data: dict):
     """请求体：{ text: 日语原文, character_id: 'gojo', emotion: '平静'(可选) }"""
     text = (data.get('text') or '').strip()
     character_id = data.get('character_id') or ''
@@ -56,7 +56,7 @@ async def resynth(data: dict):
 
 
 @router.get('/rag/status')
-async def rag_status():
+def rag_status():
     return JSONResponse({
         'use_rag': memory_search._use_rag(),
         'vector_ready': memory_search.is_vector_ready(),
@@ -68,6 +68,6 @@ async def rag_status():
 
 
 @router.post('/rag/backfill')
-async def rag_backfill(data: dict = None):
+def rag_backfill(data: dict = None):
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

@@ -169,8 +169,9 @@ def two_level_recall(user_id, character_id, user_message,
 
         # ── 1. 拉全量 long_memory（不再 LIMIT 40，全部拉出来打分）──
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, content, timestamp, category,
                       COALESCE(mention_count, 1) as mention_count,
                       last_mentioned,
@@ -180,79 +181,79 @@ def two_level_recall(user_id, character_id, user_message,
                ORDER BY timestamp DESC''',
             (user_id, character_id, shared_id)
         )
-        all_facts = cur.fetchall()
+            all_facts = cur.fetchall()
 
-        # long_memory 为空时仍继续召回 bond / told，三者独立存储
-        if not all_facts:
-            all_facts = []
+            # long_memory 为空时仍继续召回 bond / told，三者独立存储
+            if not all_facts:
+                all_facts = []
 
-        # ── 向量缓存（如果 RAG 开着的话）──
-        fact_embeddings = {}
-        if query_embedding is not None:
-            try:
-                import memory_search
-                if memory_search.is_vector_ready():
-                    memory_search._load_cache('long_memory')
-                    fact_embeddings = memory_search._CACHE.get('long_memory', {})
-            except Exception:
-                pass
+            # ── 向量缓存（如果 RAG 开着的话）──
+            fact_embeddings = {}
+            if query_embedding is not None:
+                try:
+                    import memory_search
+                    if memory_search.is_vector_ready():
+                        memory_search._load_cache('long_memory')
+                        fact_embeddings = memory_search._CACHE.get('long_memory', {})
+                except Exception:
+                    pass
 
-        # ── 2. 分离 pinned 和普通记忆 ──
-        pinned = []
-        pool = []
-        now_utc = datetime.utcnow()
+            # ── 2. 分离 pinned 和普通记忆 ──
+            pinned = []
+            pool = []
+            now_utc = datetime.utcnow()
 
-        for row in all_facts:
-            fid, content, ts, category, mention_count, last_mentioned, is_pinned = row
-            category = category or '其他'
+            for row in all_facts:
+                fid, content, ts, category, mention_count, last_mentioned, is_pinned = row
+                category = category or '其他'
 
-            # 状态类过期检查
-            if category == '状态' and ts is not None:
-                age_hours = (now_utc - ts).total_seconds() / 3600
-                if age_hours > STATUS_EXPIRE_HOURS:
-                    continue
+                # 状态类过期检查
+                if category == '状态' and ts is not None:
+                    age_hours = (now_utc - ts).total_seconds() / 3600
+                    if age_hours > STATUS_EXPIRE_HOURS:
+                        continue
 
-            entry = {
+                entry = {
                 'id': fid, 'content': content, 'timestamp': ts,
                 'category': category, 'pinned': bool(is_pinned),
                 'mention_count': mention_count,
                 'last_mentioned': last_mentioned,
             }
 
-            if is_pinned:
-                pinned.append(entry)
-            else:
-                pool.append(entry)
+                if is_pinned:
+                    pinned.append(entry)
+                else:
+                    pool.append(entry)
 
-        # ── 3. 给普通记忆打分 ──
-        for entry in pool:
-            mem_emb = fact_embeddings.get(entry['id'])
-            entry['score'] = score_fact(
+            # ── 3. 给普通记忆打分 ──
+            for entry in pool:
+                mem_emb = fact_embeddings.get(entry['id'])
+                entry['score'] = score_fact(
                 entry['content'], entry['category'],
                 entry['timestamp'], entry['mention_count'],
                 entry['last_mentioned'], user_message,
                 query_embedding, mem_emb
             )
 
-        # 按分数排序，取 top_k
-        pool.sort(key=lambda x: x['score'], reverse=True)
-        selected_facts = pinned[:PINNED_MAX] + pool[:FACT_TOP_K]
+            # 按分数排序，取 top_k
+            pool.sort(key=lambda x: x['score'], reverse=True)
+            selected_facts = pinned[:PINNED_MAX] + pool[:FACT_TOP_K]
 
-        # 身份类强制补回（和你原来的逻辑一样）
-        selected_ids = {f['id'] for f in selected_facts}
-        for entry in pool:
-            if entry['id'] not in selected_ids and entry['category'] == '身份':
-                selected_facts.append(entry)
-                selected_ids.add(entry['id'])
+            # 身份类强制补回（和你原来的逻辑一样）
+            selected_ids = {f['id'] for f in selected_facts}
+            for entry in pool:
+                if entry['id'] not in selected_ids and entry['category'] == '身份':
+                    selected_facts.append(entry)
+                    selected_ids.add(entry['id'])
 
-        # ── 4. 第二级：拉关联 bond ──
-        fact_ids = list(selected_ids)
-        linked_bonds = {}  # fact_id → [bonds]
+            # ── 4. 第二级：拉关联 bond ──
+            fact_ids = list(selected_ids)
+            linked_bonds = {}  # fact_id → [bonds]
 
-        if fact_ids:
-            # 用 linked_fact_id 查关联 bond
-            placeholders = ','.join(['%s'] * len(fact_ids))
-            cur.execute(
+            if fact_ids:
+                # 用 linked_fact_id 查关联 bond
+                placeholders = ','.join(['%s'] * len(fact_ids))
+                cur.execute(
                 f'''SELECT id, content, timestamp, linked_fact_id
                     FROM bond_memory
                     WHERE user_id = %s AND character_id = %s
@@ -261,65 +262,65 @@ def two_level_recall(user_id, character_id, user_message,
                     ORDER BY timestamp DESC''',
                 (user_id, character_id, *fact_ids)
             )
-            for bid, bcontent, bts, linked_id in cur.fetchall():
-                if linked_id not in linked_bonds:
-                    linked_bonds[linked_id] = []
-                if len(linked_bonds[linked_id]) < BOND_PER_FACT:
-                    linked_bonds[linked_id].append({
+                for bid, bcontent, bts, linked_id in cur.fetchall():
+                    if linked_id not in linked_bonds:
+                        linked_bonds[linked_id] = []
+                    if len(linked_bonds[linked_id]) < BOND_PER_FACT:
+                        linked_bonds[linked_id].append({
                         'id': bid, 'content': bcontent, 'timestamp': bts
                     })
 
-        # 给每条事实挂上它的 bonds
-        for fact in selected_facts:
-            fact['bonds'] = linked_bonds.get(fact['id'], [])
-            fact.setdefault('score', 0)
+            # 给每条事实挂上它的 bonds
+            for fact in selected_facts:
+                fact['bonds'] = linked_bonds.get(fact['id'], [])
+                fact.setdefault('score', 0)
 
-        # ── 5. 兜底池：没有 linked_fact_id 的独立 bond ──
-        linked_bond_ids = set()
-        for bonds in linked_bonds.values():
-            for b in bonds:
-                linked_bond_ids.add(b['id'])
+            # ── 5. 兜底池：没有 linked_fact_id 的独立 bond ──
+            linked_bond_ids = set()
+            for bonds in linked_bonds.values():
+                for b in bonds:
+                    linked_bond_ids.add(b['id'])
 
-        cur.execute(
+            cur.execute(
             '''SELECT id, content, timestamp FROM bond_memory
                WHERE user_id = %s AND character_id = %s AND kind = 'between'
                  AND (linked_fact_id IS NULL OR linked_fact_id = 0)
                ORDER BY timestamp DESC LIMIT %s''',
             (user_id, character_id, LOOSE_BOND_K * 2)  # 多取一些，后面可以按相关度筛
         )
-        loose_candidates = cur.fetchall()
+            loose_candidates = cur.fetchall()
 
-        # 对独立 bond 也做简单的关键词打分
-        loose_bonds = []
-        for bid, bcontent, bts in loose_candidates:
-            if bid in linked_bond_ids:
-                continue
-            kw_score = _keyword_hits(bcontent, user_message)
-            loose_bonds.append({
+            # 对独立 bond 也做简单的关键词打分
+            loose_bonds = []
+            for bid, bcontent, bts in loose_candidates:
+                if bid in linked_bond_ids:
+                    continue
+                kw_score = _keyword_hits(bcontent, user_message)
+                loose_bonds.append({
                 'id': bid, 'content': bcontent, 'timestamp': bts,
                 'score': kw_score
             })
 
-        # 有关键词命中的排前面，没命中的按时间排
-        loose_bonds.sort(key=lambda x: (x['score'] > 0, x['score'], x['timestamp'] or datetime.min),
+            # 有关键词命中的排前面，没命中的按时间排
+            loose_bonds.sort(key=lambda x: (x['score'] > 0, x['score'], x['timestamp'] or datetime.min),
                          reverse=True)
-        loose_bonds = loose_bonds[:LOOSE_BOND_K]
+            loose_bonds = loose_bonds[:LOOSE_BOND_K]
 
-        # ── 6. told 桶 ──
-        cur.execute(
+            # ── 6. told 桶 ──
+            cur.execute(
             '''SELECT id, content, timestamp FROM bond_memory
                WHERE user_id = %s AND character_id = %s AND kind = 'told'
                ORDER BY timestamp DESC LIMIT %s''',
             (user_id, character_id, TOLD_TOP_K)
         )
-        tolds = [{'id': r[0], 'content': r[1], 'timestamp': r[2]} for r in cur.fetchall()]
+            tolds = [{'id': r[0], 'content': r[1], 'timestamp': r[2]} for r in cur.fetchall()]
 
-        cur.close()
-        conn.close()
+            cur.close()
+            conn.close()
 
-        elapsed = (_time.time() - t0) * 1000
-        total_injected = len(selected_facts) + sum(len(f['bonds']) for f in selected_facts) + len(loose_bonds) + len(tolds)
-        print(f'[recall] 两级召回完成：{len(selected_facts)} 条事实'
+            elapsed = (_time.time() - t0) * 1000
+            total_injected = len(selected_facts) + sum(len(f['bonds']) for f in selected_facts) + len(loose_bonds) + len(tolds)
+            print(f'[recall] 两级召回完成：{len(selected_facts)} 条事实'
               f'（{len(pinned)} pinned + {len(selected_facts) - len(pinned)} scored）'
               f' + {sum(len(f["bonds"]) for f in selected_facts)} 条关联bond'
               f' + {len(loose_bonds)} 条独立bond'
@@ -327,11 +328,13 @@ def two_level_recall(user_id, character_id, user_message,
               f' = 共 {total_injected} 条'
               f'，耗时 {elapsed:.0f}ms')
 
-        return {
+            return {
             'facts': selected_facts,
             'loose_bonds': loose_bonds,
             'tolds': tolds,
         }
+        finally:
+            conn.close()
 
     except Exception as e:
         print(f'[recall] ⚠️ 两级召回失败，退回旧逻辑：{e}')
@@ -352,32 +355,35 @@ def reinforce_mentioned_facts(user_id, character_id, user_message, shared_id='sh
     """
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, content FROM long_memory
                WHERE user_id = %s AND character_id IN (%s, %s)''',
             (user_id, character_id, shared_id)
         )
-        rows = cur.fetchall()
+            rows = cur.fetchall()
 
-        reinforced = 0
-        for mid, content in rows:
-            if _keyword_hits(content, user_message) > 0:
-                cur.execute(
+            reinforced = 0
+            for mid, content in rows:
+                if _keyword_hits(content, user_message) > 0:
+                    cur.execute(
                     '''UPDATE long_memory
                        SET mention_count = COALESCE(mention_count, 1) + 1,
                            last_mentioned = CURRENT_TIMESTAMP
                        WHERE id = %s''',
                     (mid,)
                 )
-                reinforced += 1
+                    reinforced += 1
 
-        conn.commit()
-        cur.close()
-        conn.close()
+            conn.commit()
+            cur.close()
+            conn.close()
 
-        if reinforced:
-            print(f'[recall] 强化了 {reinforced} 条被提起的记忆')
+            if reinforced:
+                print(f'[recall] 强化了 {reinforced} 条被提起的记忆')
+        finally:
+            conn.close()
 
     except Exception as e:
         print(f'[recall] 记忆强化失败（不影响主流程）：{e}')
@@ -395,33 +401,36 @@ def link_bond_to_fact(user_id, character_id, bond_content, shared_id='shared'):
     """
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, content FROM long_memory
                WHERE user_id = %s AND character_id IN (%s, %s)''',
             (user_id, character_id, shared_id)
         )
-        facts = cur.fetchall()
-        cur.close()
-        conn.close()
+            facts = cur.fetchall()
+            cur.close()
+            conn.close()
 
-        if not facts:
-            return None
+            if not facts:
+                return None
 
-        best_id = None
-        best_score = 0
-        bond_lower = bond_content.lower()
+            best_id = None
+            best_score = 0
+            bond_lower = bond_content.lower()
 
-        for fid, fcontent in facts:
-            import re
-            fragments = [f for f in re.split(r'[，。,.\s;；、！!？?：:]+', fcontent) if len(f) >= 2]
-            hits = sum(1 for f in fragments if f.lower() in bond_lower)
-            if hits > best_score:
-                best_score = hits
-                best_id = fid
+            for fid, fcontent in facts:
+                import re
+                fragments = [f for f in re.split(r'[，。,.\s;；、！!？?：:]+', fcontent) if len(f) >= 2]
+                hits = sum(1 for f in fragments if f.lower() in bond_lower)
+                if hits > best_score:
+                    best_score = hits
+                    best_id = fid
 
-        # 至少要命中 1 个片段才算关联
-        return best_id if best_score >= 1 else None
+            # 至少要命中 1 个片段才算关联
+            return best_id if best_score >= 1 else None
+        finally:
+            conn.close()
 
     except Exception as e:
         print(f'[recall] 关联绑定失败（不影响主流程）：{e}')

@@ -18,8 +18,9 @@ _LOCK = threading.Lock()
 
 def init_memory_jobs_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS memory_jobs (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS memory_jobs (
         id SERIAL PRIMARY KEY,
         kind TEXT NOT NULL DEFAULT 'private',
         user_id TEXT NOT NULL,
@@ -33,15 +34,17 @@ def init_memory_jobs_table():
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_memory_jobs_status
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_memory_jobs_status
                    ON memory_jobs (status, id)''')
-    cur.execute('''UPDATE memory_jobs
+        cur.execute('''UPDATE memory_jobs
                    SET status = 'pending', updated_at = CURRENT_TIMESTAMP
                    WHERE status = 'running' ''')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[memory_jobs] 表已就绪')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[memory_jobs] 表已就绪')
+    finally:
+        conn.close()
 
 
 def enqueue_private_extraction(user_id, user_text, assistant_text, character_id):
@@ -58,34 +61,40 @@ def enqueue_group_extraction(user_id, user_text, round_transcript, members):
 
 def _enqueue(kind, user_id, character_id, user_text, assistant_text, extra_json):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''INSERT INTO memory_jobs
            (kind, user_id, character_id, user_text, assistant_text, extra_json, status)
            VALUES (%s, %s, %s, %s, %s, %s, 'pending') RETURNING id''',
         (kind, user_id, character_id, user_text, assistant_text, extra_json)
     )
-    job_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    _WAKE.set()
-    print(f'[memory_jobs] queued #{job_id} kind={kind} user={user_id}')
-    return job_id
+        job_id = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        conn.close()
+        _WAKE.set()
+        print(f'[memory_jobs] queued #{job_id} kind={kind} user={user_id}')
+        return job_id
+    finally:
+        conn.close()
 
 
 def _set_status(job_id, status, last_error=None):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''UPDATE memory_jobs
            SET status = %s, last_error = %s, updated_at = CURRENT_TIMESTAMP
            WHERE id = %s''',
         (status, last_error, job_id)
     )
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def _claim_one():

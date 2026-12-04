@@ -513,22 +513,25 @@ def _passion_diversity_ok(user_id, character_id) -> bool:
     """
     from relationship_config import PENDING_PASSION_MIN_TIMESPAN_HOURS as MIN_H
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT timestamp FROM rel_provenance_log
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT timestamp FROM rel_provenance_log
                    WHERE user_id = %s AND character_id = %s
                      AND signal_type = 'positive_reciprocal'
                    ORDER BY timestamp DESC LIMIT %s''',
                 (user_id, character_id, PENDING_PASSION_THRESHOLD))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    if len(rows) < PENDING_PASSION_THRESHOLD:
-        return False
-    times = [r[0] for r in rows]
-    if not times:
-        return False
-    span_hours = (max(times) - min(times)).total_seconds() / 3600.0
-    return span_hours >= MIN_H
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        if len(rows) < PENDING_PASSION_THRESHOLD:
+            return False
+        times = [r[0] for r in rows]
+        if not times:
+            return False
+        span_hours = (max(times) - min(times)).total_seconds() / 3600.0
+        return span_hours >= MIN_H
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -594,16 +597,19 @@ def _log_interaction_stats(user_id, character_id, signals, session_id):
             is_reciprocal = False
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_interaction_stats
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_interaction_stats
                    (user_id, character_id, direction, tone_category,
                     is_reciprocal, is_initiator, session_id)
                    VALUES (%s, %s, %s, %s, %s, %s, %s)''',
                 (user_id, character_id, 'user', tone_category,
                  is_reciprocal, False, session_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def _now_iso() -> str:

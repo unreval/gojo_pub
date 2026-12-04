@@ -49,38 +49,60 @@ app.add_middleware(
 )
 
 
-@app.on_event('startup')
-async def startup():
-    from character_deletion import init_deletion_metadata, init_deletion_guards
-    from memory_jobs import init_memory_jobs_table
-    init_deletion_metadata()
-    init_db()
-    init_diary_tables()
-    init_promise_table()
-    init_schedule_table()          # ★ 角色日程表（"已读不回"依赖）
-    init_proactive_table()
-    init_push_table()
-    init_period_table()
-    init_course_tables()
-    init_relationship_tables()
-    init_memory_jobs_table()
-    migrate_two_level()
-    init_deletion_guards()
-    seed_all_characters()
+def init_all():
+    """建表、迁移、种子数据。web 和 worker 都调用这一份。
 
-    # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
+    会话级咨询锁让 app 和 worker 同时启动时串行建表，避免抢着 seed。
+    这根连接不进池：autocommit，结束时关闭，锁随会话释放。
+    """
+    import psycopg2
+    import db
+    lock_conn = psycopg2.connect(db.DATABASE_URL)
+    lock_conn.autocommit = True
     try:
+        lock_cur = lock_conn.cursor()
+        lock_cur.execute('SELECT pg_advisory_lock(7412001)')
+        lock_cur.close()
+        from character_deletion import init_deletion_metadata, init_deletion_guards
+        from memory_jobs import init_memory_jobs_table
+        init_deletion_metadata()
+        init_db()
+        init_diary_tables()
+        init_promise_table()
+        init_schedule_table()          # ★ 角色日程表（"已读不回"依赖）
+        init_proactive_table()
+        init_push_table()
+        init_period_table()
+        init_course_tables()
+        init_relationship_tables()
+        init_memory_jobs_table()
         migrate_two_level()
-    except Exception as e:
-        print(f'[startup] 两级召回迁移跳过：{e}')
+        init_deletion_guards()
+        seed_all_characters()
 
-    # RAG（可选，没配就自动退回关键词检索）
-    try:
-        import memory_search
-        memory_search.init_vector_support()
-    except Exception as e:
-        print(f'[startup] RAG 初始化跳过：{e}')
+        # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
+        try:
+            migrate_two_level()
+        except Exception as e:
+            print(f'[startup] 两级召回迁移跳过：{e}')
 
+        # RAG（可选，没配就自动退回关键词检索）
+        try:
+            import memory_search
+            memory_search.init_vector_support()
+        except Exception as e:
+            print(f'[startup] RAG 初始化跳过：{e}')
+    finally:
+        try:
+            lock_cur = lock_conn.cursor()
+            lock_cur.execute('SELECT pg_advisory_unlock(7412001)')
+            lock_cur.close()
+        except Exception:
+            pass
+        lock_conn.close()
+
+
+def start_background_jobs():
     # 日记排程（角色定期写日记 / 偷看你日记 / 反应你的留言）
     try:
         from diary_scheduler import start_diary_scheduler
@@ -100,6 +122,13 @@ async def startup():
         start_memory_worker()
     except Exception as e:
         print(f'[startup] memory_jobs 启动失败：{e}')
+
+
+@app.on_event('startup')
+async def startup():
+    init_all()
+    if config.RUN_BACKGROUND_JOBS == '1':
+        start_background_jobs()
 
     print('=' * 60)
     print('  GojoAssistant Simple 已启动')

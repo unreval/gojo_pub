@@ -105,17 +105,20 @@ def _schedule_block(user_id):
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             """SELECT title, category, due_date, due_time, repeat_type, completed
                FROM tasks
                WHERE user_id = %s AND due_date IS NOT NULL
                ORDER BY due_date ASC""",
             (user_id,)
         )
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[prompt] 读日程失败：{e}')
         return ''

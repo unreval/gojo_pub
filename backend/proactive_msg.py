@@ -15,8 +15,9 @@ from db import get_conn
 
 def init_proactive_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS proactive_msg (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS proactive_msg (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
         user_id TEXT NOT NULL DEFAULT 'default',
@@ -27,83 +28,97 @@ def init_proactive_table():
         audio_b64 TEXT DEFAULT '',
         is_read BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[proactive] 主动消息表已就绪')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[proactive] 主动消息表已就绪')
+    finally:
+        conn.close()
 
 
 def add_proactive_msg(character_id, user_id, kind, jp, zh='', emotion='平静', audio_b64='', created_at=None):
     conn = get_conn()
-    cur = conn.cursor()
-    if created_at is not None:
-        cur.execute(
+    try:
+        cur = conn.cursor()
+        if created_at is not None:
+            cur.execute(
             '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
             (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at)
         )
-    else:
-        cur.execute(
+        else:
+            cur.execute(
             '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64)
                VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
             (character_id, user_id, kind, jp, zh, emotion, audio_b64)
         )
-    new_id, ts = cur.fetchone()
-    conn.commit()
-    cur.close()
-    conn.close()
-    return new_id, ts
+        new_id, ts = cur.fetchone()
+        conn.commit()
+        cur.close()
+        conn.close()
+        return new_id, ts
+    finally:
+        conn.close()
 
 
 def get_pending(user_id, character_id=None):
     """取未读的主动消息（按时间正序，先发的先显示）。"""
     conn = get_conn()
-    cur = conn.cursor()
-    if character_id:
-        cur.execute(
+    try:
+        cur = conn.cursor()
+        if character_id:
+            cur.execute(
             '''SELECT id, character_id, kind, jp, zh, emotion, audio_b64, created_at
                FROM proactive_msg
                WHERE user_id=%s AND character_id=%s AND is_read=FALSE
                ORDER BY created_at ASC''',
             (user_id, character_id)
         )
-    else:
-        cur.execute(
+        else:
+            cur.execute(
             '''SELECT id, character_id, kind, jp, zh, emotion, audio_b64, created_at
                FROM proactive_msg
                WHERE user_id=%s AND is_read=FALSE
                ORDER BY created_at ASC''',
             (user_id,)
         )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [{
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [{
         'id': r[0], 'character_id': r[1], 'kind': r[2], 'jp': r[3], 'zh': r[4],
         'emotion': r[5], 'audio_b64': r[6], 'created_at': str(r[7]) if r[7] else None,
     } for r in rows]
+    finally:
+        conn.close()
 
 
 def mark_read(msg_ids):
     if not msg_ids:
         return
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s)', (list(msg_ids),))
-    conn.commit()
-    cur.close()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s)', (list(msg_ids),))
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def count_reports_since(character_id, user_id, since_dt):
     """since_dt 之后发过几条任务汇报（防同一天重复发）。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         "SELECT COUNT(*) FROM proactive_msg WHERE character_id=%s AND user_id=%s AND kind='report' AND created_at >= %s",
         (character_id, user_id, since_dt)
     )
-    n = cur.fetchone()[0]
-    cur.close()
-    conn.close()
-    return n
+        n = cur.fetchone()[0]
+        cur.close()
+        conn.close()
+        return n
+    finally:
+        conn.close()

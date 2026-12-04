@@ -34,6 +34,10 @@ FISH_KEY      = os.environ.get('FISH_KEY', '')
 FISH_VOICE_ID = os.environ.get('FISH_VOICE_ID', 'bfcbd07c927742d6803f52084f6bb776')
 GROQ_KEY      = os.environ.get('GROQ_KEY', '')
 DATABASE_URL  = os.environ.get('DATABASE_URL', '')
+
+# 1：本进程启动日记、主动消息、memory_jobs。本地 python main.py 保持默认。
+# 部署时 app 容器设为 0，只由单独的 worker 容器跑这些任务。
+RUN_BACKGROUND_JOBS = os.environ.get('RUN_BACKGROUND_JOBS', '1')
 TTS_PROVIDER  = os.environ.get('TTS_PROVIDER', 'fish')
 
 CN_TZ = timezone(timedelta(hours=8))
@@ -105,13 +109,16 @@ def _load_from_db():
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute('SELECT key, value FROM settings')
-        for k, v in cur.fetchall():
-            if v:
-                _cache[k] = v
-        cur.close()
-        conn.close()
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT key, value FROM settings')
+            for k, v in cur.fetchall():
+                if v:
+                    _cache[k] = v
+            cur.close()
+            conn.close()
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[config] 读 settings 表失败（用静态值）：{e}')
     return _cache

@@ -26,10 +26,11 @@ from db import get_conn
 
 def init_course_tables():
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    # ── 课程本身 ──
-    cur.execute('''CREATE TABLE IF NOT EXISTS courses (
+        # ── 课程本身 ──
+        cur.execute('''CREATE TABLE IF NOT EXISTS courses (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL DEFAULT 'default',
         name TEXT NOT NULL,
@@ -41,9 +42,9 @@ def init_course_tables():
         semester_end DATE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
-    # ── 每周固定的节次 ──
-    # weekday: 1=周一 ... 7=周日（和 ISO 8601 一致）
-    cur.execute('''CREATE TABLE IF NOT EXISTS course_sessions (
+        # ── 每周固定的节次 ──
+        # weekday: 1=周一 ... 7=周日（和 ISO 8601 一致）
+        cur.execute('''CREATE TABLE IF NOT EXISTS course_sessions (
         id SERIAL PRIMARY KEY,
         course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
         weekday INTEGER NOT NULL,
@@ -51,11 +52,11 @@ def init_course_tables():
         end_time TEXT NOT NULL,
         weeks TEXT DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_course_sessions_course ON course_sessions(course_id)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_course_sessions_course ON course_sessions(course_id)')
 
-    # ── 调课 / 请假 / 临时加课 ──
-    # exception_type ∈ { 'cancel' | 'reschedule' | 'extra' }
-    cur.execute('''CREATE TABLE IF NOT EXISTS course_exceptions (
+        # ── 调课 / 请假 / 临时加课 ──
+        # exception_type ∈ { 'cancel' | 'reschedule' | 'extra' }
+        cur.execute('''CREATE TABLE IF NOT EXISTS course_exceptions (
         id SERIAL PRIMARY KEY,
         course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
         session_id INTEGER,
@@ -67,20 +68,22 @@ def init_course_tables():
         new_location TEXT DEFAULT '',
         note TEXT DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_course_exc_course_date ON course_exceptions(course_id, exception_date)')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_course_exc_new_date ON course_exceptions(new_date)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_course_exc_course_date ON course_exceptions(course_id, exception_date)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_course_exc_new_date ON course_exceptions(new_date)')
 
-    # ── ★ 全部放假 · 独立表 ──
-    cur.execute('''CREATE TABLE IF NOT EXISTS course_day_off (
+        # ── ★ 全部放假 · 独立表 ──
+        cur.execute('''CREATE TABLE IF NOT EXISTS course_day_off (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL DEFAULT 'default',
         off_date DATE NOT NULL,
         note TEXT DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, off_date))''')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_course_day_off_user ON course_day_off(user_id, off_date)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_course_day_off_user ON course_day_off(user_id, off_date)')
 
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[init] 课程表已就绪：courses / course_sessions / course_exceptions / course_day_off')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[init] 课程表已就绪：courses / course_sessions / course_exceptions / course_day_off')
+    finally:
+        conn.close()

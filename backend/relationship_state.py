@@ -29,22 +29,23 @@ def load_state(user_id: str, character_id: str) -> Dict:
     """读取全部状态。返回 dict，如果没有行则先建行再返回默认值。"""
     ensure_state_row(user_id, character_id)
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT warmth, friction, intimacy, trust, attachment,
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT warmth, friction, intimacy, trust, attachment,
                           commitment, passion, pending_passion,
                           pending_hypothesis, banter_baseline, last_updated
                    FROM rel_state
                    WHERE user_id = %s AND character_id = %s''',
                 (user_id, character_id))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
 
-    if not row:
-        # ensure_state_row 已插入，理论不会到这
-        return _default_state()
+        if not row:
+            # ensure_state_row 已插入，理论不会到这
+            return _default_state()
 
-    return {
+        return {
         'warmth': float(row[0] or 0),
         'friction': row[1] or {},
         'intimacy': float(row[2] or 0),
@@ -57,6 +58,8 @@ def load_state(user_id: str, character_id: str) -> Dict:
         'banter_baseline': row[9] or 'reserved',
         'last_updated': row[10],
     }
+    finally:
+        conn.close()
 
 
 def _default_state() -> Dict:
@@ -80,8 +83,9 @@ def _write_provenance(
 ):
     """写一条 provenance 日志。所有状态变化都必须调用。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_provenance_log
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_provenance_log
                    (user_id, character_id, state_field,
                     value_before, value_after, delta,
                     signal_type, confidence, rule,
@@ -91,9 +95,11 @@ def _write_provenance(
                  before, after, after - before,
                  signal_type, confidence, rule,
                  json.dumps(evidence_refs or []), note))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def _clip(value: float, lo: float, hi: float) -> float:
@@ -110,16 +116,19 @@ def apply_warmth(user_id, character_id, delta: float, **prov_kwargs) -> float:
     after = _clip(before + delta, WARMTH_MIN, WARMTH_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET warmth = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET warmth = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(user_id, character_id, 'warmth', before, after, **prov_kwargs)
-    return after
+        _write_provenance(user_id, character_id, 'warmth', before, after, **prov_kwargs)
+        return after
+    finally:
+        conn.close()
 
 
 def apply_friction(user_id, character_id, category: str, delta: float, **prov_kwargs) -> Dict:
@@ -131,18 +140,21 @@ def apply_friction(user_id, character_id, category: str, delta: float, **prov_kw
     friction[category] = after
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET friction = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET friction = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (json.dumps(friction), user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(
+        _write_provenance(
         user_id, character_id, f'friction.{category}', before, after, **prov_kwargs
     )
-    return friction
+        return friction
+    finally:
+        conn.close()
 
 
 def apply_intimacy(user_id, character_id, delta: float, **prov_kwargs) -> float:
@@ -152,16 +164,19 @@ def apply_intimacy(user_id, character_id, delta: float, **prov_kwargs) -> float:
     after = _clip(before + delta, STATE_MIN, STATE_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET intimacy = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET intimacy = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(user_id, character_id, 'intimacy', before, after, **prov_kwargs)
-    return after
+        _write_provenance(user_id, character_id, 'intimacy', before, after, **prov_kwargs)
+        return after
+    finally:
+        conn.close()
 
 
 def apply_trust(user_id, character_id, delta: float, **prov_kwargs) -> float:
@@ -177,20 +192,23 @@ def apply_trust(user_id, character_id, delta: float, **prov_kwargs) -> float:
     after = _clip(before + effective_delta, STATE_MIN, STATE_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET trust = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET trust = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(
+        _write_provenance(
         user_id, character_id, 'trust', before, after,
         note=(prov_kwargs.pop('note', None) or '') + f' [asym x{TRUST_NEGATIVE_MULTIPLIER if delta<0 else TRUST_POSITIVE_MULTIPLIER}]',
         **prov_kwargs,
     )
-    return after
+        return after
+    finally:
+        conn.close()
 
 
 def apply_attachment(user_id, character_id, delta: float, **prov_kwargs) -> float:
@@ -200,16 +218,19 @@ def apply_attachment(user_id, character_id, delta: float, **prov_kwargs) -> floa
     after = _clip(before + delta, ATTACHMENT_MIN, ATTACHMENT_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET attachment = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET attachment = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(user_id, character_id, 'attachment', before, after, **prov_kwargs)
-    return after
+        _write_provenance(user_id, character_id, 'attachment', before, after, **prov_kwargs)
+        return after
+    finally:
+        conn.close()
 
 
 def apply_commitment(user_id, character_id, delta: float, **prov_kwargs) -> float:
@@ -219,16 +240,19 @@ def apply_commitment(user_id, character_id, delta: float, **prov_kwargs) -> floa
     after = _clip(before + delta, STATE_MIN, STATE_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET commitment = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET commitment = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(user_id, character_id, 'commitment', before, after, **prov_kwargs)
-    return after
+        _write_provenance(user_id, character_id, 'commitment', before, after, **prov_kwargs)
+        return after
+    finally:
+        conn.close()
 
 
 def apply_passion(user_id, character_id, delta: float, **prov_kwargs) -> float:
@@ -238,16 +262,19 @@ def apply_passion(user_id, character_id, delta: float, **prov_kwargs) -> float:
     after = _clip(before + delta, STATE_MIN, STATE_MAX)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET passion = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET passion = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (after, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    _write_provenance(user_id, character_id, 'passion', before, after, **prov_kwargs)
-    return after
+        _write_provenance(user_id, character_id, 'passion', before, after, **prov_kwargs)
+        return after
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -257,17 +284,20 @@ def update_pending_passion(user_id, character_id, new_value: int, **prov_kwargs)
     state = load_state(user_id, character_id)
     before = state['pending_passion']
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET pending_passion = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET pending_passion = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (new_value, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
-    _write_provenance(
+        conn.commit()
+        cur.close()
+        conn.close()
+        _write_provenance(
         user_id, character_id, 'pending_passion',
         float(before), float(new_value), **prov_kwargs,
     )
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -329,13 +359,16 @@ def cleanup_hypotheses(user_id, character_id, max_age_days: int):
 
 def _save_hypotheses(user_id, character_id, plist: List[Dict]):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET pending_hypothesis = %s, last_updated = CURRENT_TIMESTAMP
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET pending_hypothesis = %s, last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (json.dumps(plist), user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def _now_iso() -> str:
@@ -352,60 +385,69 @@ def declare_stance(user_id, character_id, stance_type: str, content: str,
     典型 stance_type: 'care_admission' / 'promise' / 'relationship_confirm' / 'boundary_stated'
     """
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_declared_stance
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_declared_stance
                    (user_id, character_id, stance_type, content, source_event_ref)
                    VALUES (%s, %s, %s, %s, %s)
                    RETURNING id''',
                 (user_id, character_id, stance_type, content, source_event_ref))
-    new_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    return new_id
+        new_id = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        conn.close()
+        return new_id
+    finally:
+        conn.close()
 
 
 def revoke_stance(user_id, character_id, stance_id: int, reason: str) -> bool:
     """废除某条表态。只有走完负面证据流程后才应该调这个。返回是否成功废除。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_declared_stance
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_declared_stance
                    SET status = 'revoked',
                        revoked_at = CURRENT_TIMESTAMP,
                        revoke_reason = %s
                    WHERE id = %s AND user_id = %s AND character_id = %s
                      AND status = 'active' ''',
                 (reason, stance_id, user_id, character_id))
-    ok = cur.rowcount > 0
-    conn.commit()
-    cur.close()
-    conn.close()
+        ok = cur.rowcount > 0
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    if ok:
-        # 也写进 provenance，方便审计
-        _write_provenance(
+        if ok:
+            # 也写进 provenance，方便审计
+            _write_provenance(
             user_id, character_id,
             state_field=f'declared_stance[{stance_id}]',
             before=1.0, after=0.0,
             rule='stance_revoke',
             note=reason,
         )
-    return ok
+        return ok
+    finally:
+        conn.close()
 
 
 def list_active_stances(user_id, character_id) -> List[Dict]:
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT id, stance_type, content, declared_at
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT id, stance_type, content, declared_at
                    FROM rel_declared_stance
                    WHERE user_id = %s AND character_id = %s AND status = 'active'
                    ORDER BY declared_at ASC''',
                 (user_id, character_id))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [{'id': r[0], 'type': r[1], 'content': r[2], 'declared_at': r[3]}
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [{'id': r[0], 'type': r[1], 'content': r[2], 'declared_at': r[3]}
             for r in rows]
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -419,8 +461,9 @@ def save_offline_character_state(user_id: str, character_id: str, state: Dict):
     if not payload:
         return
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''INSERT INTO rel_offline_character_state
                (user_id, character_id, payload, updated_at)
            VALUES (%s, %s, %s::jsonb, CURRENT_TIMESTAMP)
@@ -429,9 +472,11 @@ def save_offline_character_state(user_id: str, character_id: str, state: Dict):
                updated_at = CURRENT_TIMESTAMP''',
         (user_id, character_id, json.dumps(payload, ensure_ascii=False)),
     )
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def load_offline_character_state(user_id: str, character_id: str) -> Dict:
@@ -439,21 +484,24 @@ def load_offline_character_state(user_id: str, character_id: str) -> Dict:
     if not user_id or not character_id:
         return {}
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT payload FROM rel_offline_character_state
            WHERE user_id = %s AND character_id = %s''',
         (user_id, character_id),
     )
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    if not row or not row[0]:
-        return {}
-    payload = row[0]
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except Exception:
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        if not row or not row[0]:
             return {}
-    return payload if isinstance(payload, dict) else {}
+        payload = row[0]
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                return {}
+        return payload if isinstance(payload, dict) else {}
+    finally:
+        conn.close()

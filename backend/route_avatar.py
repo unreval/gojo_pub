@@ -18,7 +18,7 @@ MAX_AVATAR_LEN = 2_000_000  # data URI 字符数上限（约 1.5MB 图片），�
 
 
 @router.put('/characters/{character_id}/avatar')
-async def set_character_avatar(character_id: str, data: dict):
+def set_character_avatar(character_id: str, data: dict):
     avatar_url = (data.get('avatar_url') or '').strip()
     if not avatar_url:
         return JSONResponse({'error': 'avatar_url 必填'}, status_code=400)
@@ -26,33 +26,39 @@ async def set_character_avatar(character_id: str, data: dict):
         return JSONResponse({'error': '图片太大，请压缩后再传'}, status_code=413)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE characters SET avatar_url = %s WHERE id = %s RETURNING id',
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE characters SET avatar_url = %s WHERE id = %s RETURNING id',
                 (avatar_url, character_id))
-    row = cur.fetchone()
-    conn.commit()
-    cur.close()
-    conn.close()
-    if not row:
-        return JSONResponse({'error': 'character not found'}, status_code=404)
-    print(f'[avatar] 已更新角色头像：{character_id}（{len(avatar_url)} 字符）')
-    return JSONResponse({'ok': True, 'id': character_id})
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+        conn.close()
+        if not row:
+            return JSONResponse({'error': 'character not found'}, status_code=404)
+        print(f'[avatar] 已更新角色头像：{character_id}（{len(avatar_url)} 字符）')
+        return JSONResponse({'ok': True, 'id': character_id})
+    finally:
+        conn.close()
 
 
 @router.delete('/characters/{character_id}/avatar')
-async def clear_character_avatar(character_id: str):
+def clear_character_avatar(character_id: str):
     """恢复默认（文字首字）头像。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE characters SET avatar_url = NULL WHERE id = %s', (character_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
-    return JSONResponse({'ok': True, 'id': character_id})
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE characters SET avatar_url = NULL WHERE id = %s', (character_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        return JSONResponse({'ok': True, 'id': character_id})
+    finally:
+        conn.close()
 
 
 @router.put('/group/{gid}/avatar')
-async def set_group_avatar(gid: int, data: dict):
+def set_group_avatar(gid: int, data: dict):
     """群头像，同样机制（前端以后想做群头像时直接可用）。"""
     avatar_url = (data.get('avatar_url') or '').strip()
     if not avatar_url:
@@ -61,13 +67,16 @@ async def set_group_avatar(gid: int, data: dict):
         return JSONResponse({'error': '图片太大，请压缩后再传'}, status_code=413)
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE groups SET avatar_url = %s WHERE id = %s RETURNING id',
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE groups SET avatar_url = %s WHERE id = %s RETURNING id',
                 (avatar_url, gid))
-    row = cur.fetchone()
-    conn.commit()
-    cur.close()
-    conn.close()
-    if not row:
-        return JSONResponse({'error': 'group not found'}, status_code=404)
-    return JSONResponse({'ok': True, 'id': gid})
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+        conn.close()
+        if not row:
+            return JSONResponse({'error': 'group not found'}, status_code=404)
+        return JSONResponse({'ok': True, 'id': gid})
+    finally:
+        conn.close()

@@ -72,8 +72,8 @@ def _get_claude_client():
                 base_url = ds_base
     
     if base_url:
-        return anthropic.Anthropic(api_key=key, base_url=base_url)
-    return anthropic.Anthropic(api_key=key)
+        return anthropic.Anthropic(api_key=key, base_url=base_url, timeout=60)
+    return anthropic.Anthropic(api_key=key, timeout=60)
 
 
 def _get_main_model():
@@ -109,7 +109,7 @@ def _extract_pending_tx(result: dict, user_id: str):
 
 @router.post('/chat/image')
 @character_work
-async def chat_image(data: dict):
+def chat_image(data: dict):
     """
     接收图片（base64）+ 可选文字（caption），让 Claude Vision 识别后回复。
     请求体：
@@ -316,20 +316,23 @@ async def chat_image(data: dict):
                 reminder_data['duplicate'] = True
             else:
                 conn = get_conn()
-                cur = conn.cursor()
-                cur.execute(
+                try:
+                    cur = conn.cursor()
+                    cur.execute(
                     '''INSERT INTO tasks (user_id, title, category, due_date, due_time, reminder_minutes)
                        VALUES (%s, %s, %s, %s, %s, %s) RETURNING id''',
                     (user_id, reminder_data['content'], '个人',
                      reminder_data['date'], reminder_data['time'], 0)
                 )
-                task_id = cur.fetchone()[0]
-                conn.commit()
-                cur.close()
-                conn.close()
-                reminder_data['task_id'] = task_id
-                reminder_data['duplicate'] = False
-                print(f'[{user_id}] ✅ 提醒已保存（来自图片对话）task_id={task_id}')
+                    task_id = cur.fetchone()[0]
+                    conn.commit()
+                    cur.close()
+                    conn.close()
+                    reminder_data['task_id'] = task_id
+                    reminder_data['duplicate'] = False
+                    print(f'[{user_id}] ✅ 提醒已保存（来自图片对话）task_id={task_id}')
+                finally:
+                    conn.close()
         except Exception as e:
             print(f'提醒保存失败：{e}')
 

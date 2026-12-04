@@ -21,14 +21,14 @@ router = APIRouter()
 # ══════════════════════════════════════════════════════════════
 
 @router.get('/courses')
-async def get_courses(user_id: str = 'default'):
+def get_courses(user_id: str = 'default'):
     return JSONResponse({'courses': list_courses(user_id)})
 
 
 # ⚠️ 顺序很关键：/courses/week 必须放在 /courses/{course_id} 前面
 # 否则 FastAPI 会把 "week" 当成 course_id 试图解析成整数，报 int_parsing 错误
 @router.get('/courses/week')
-async def get_courses_week(user_id: str = 'default', monday: str | None = None):
+def get_courses_week(user_id: str = 'default', monday: str | None = None):
     """给一个"周一"日期(YYYY-MM-DD)，返回那一周所有具体的课
     （已应用调课 / 请假 / 放假 / 临时加课）。
     monday 不传就自动用今天所在周。"""
@@ -43,7 +43,7 @@ async def get_courses_week(user_id: str = 'default', monday: str | None = None):
 
 
 @router.get('/courses/{course_id}')
-async def get_course_detail(course_id: int):
+def get_course_detail(course_id: int):
     c = get_course(course_id)
     if not c:
         return JSONResponse({'error': 'not found'}, status_code=404)
@@ -51,7 +51,7 @@ async def get_course_detail(course_id: int):
 
 
 @router.post('/courses')
-async def post_course(data: dict):
+def post_course(data: dict):
     """新建课程。body 见 courses.create_course 参数。"""
     user_id = data.get('user_id', 'default')
     name = (data.get('name') or '').strip()
@@ -72,7 +72,7 @@ async def post_course(data: dict):
 
 
 @router.put('/courses/{course_id}')
-async def put_course(course_id: int, data: dict):
+def put_course(course_id: int, data: dict):
     """更新课程字段。sessions 传了就整批替换。"""
     changed = update_course(course_id, data)
     if 'sessions' in data:
@@ -84,7 +84,7 @@ async def put_course(course_id: int, data: dict):
 
 
 @router.delete('/courses/{course_id}')
-async def del_course(course_id: int):
+def del_course(course_id: int):
     delete_course(course_id)
     return JSONResponse({'ok': True})
 
@@ -92,7 +92,7 @@ async def del_course(course_id: int):
 # ── 单独增删 session ──
 
 @router.post('/course/sessions')
-async def post_session(data: dict):
+def post_session(data: dict):
     course_id = data.get('course_id')
     weekday = data.get('weekday')
     st = data.get('start_time')
@@ -104,7 +104,7 @@ async def post_session(data: dict):
 
 
 @router.delete('/course/sessions/{session_id}')
-async def del_session(session_id: int):
+def del_session(session_id: int):
     delete_session(session_id)
     return JSONResponse({'ok': True})
 
@@ -114,14 +114,14 @@ async def del_session(session_id: int):
 # ══════════════════════════════════════════════════════════════
 
 @router.get('/course/exceptions')
-async def get_exceptions(user_id: str = 'default',
+def get_exceptions(user_id: str = 'default',
                           start: str | None = None,
                           end: str | None = None):
     return JSONResponse({'exceptions': list_exceptions(user_id, start, end)})
 
 
 @router.post('/course/exceptions')
-async def post_exception(data: dict):
+def post_exception(data: dict):
     """body:
       { course_id, session_id?, exception_date(YYYY-MM-DD),
         exception_type('cancel'|'reschedule'|'extra'),
@@ -163,7 +163,7 @@ async def post_exception(data: dict):
 
 
 @router.delete('/course/exceptions/{exception_id}')
-async def del_exception(exception_id: int):
+def del_exception(exception_id: int):
     delete_exception(exception_id)
     return JSONResponse({'ok': True})
 
@@ -173,14 +173,14 @@ async def del_exception(exception_id: int):
 # ══════════════════════════════════════════════════════════════
 
 @router.get('/course/day-off')
-async def get_day_offs(user_id: str = 'default',
+def get_day_offs(user_id: str = 'default',
                         start: str | None = None,
                         end: str | None = None):
     return JSONResponse({'day_offs': list_day_offs(user_id, start, end)})
 
 
 @router.post('/course/day-off')
-async def post_day_off(data: dict):
+def post_day_off(data: dict):
     """body: { user_id, off_date(YYYY-MM-DD), note? }
     同一 user_id + off_date 幂等（第二次调用会更新 note）。"""
     user_id = data.get('user_id', 'default')
@@ -192,6 +192,6 @@ async def post_day_off(data: dict):
 
 
 @router.delete('/course/day-off/{day_off_id}')
-async def del_day_off(day_off_id: int):
+def del_day_off(day_off_id: int):
     delete_day_off(day_off_id)
     return JSONResponse({'ok': True})

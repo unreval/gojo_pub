@@ -6,7 +6,7 @@
 
 每条 `docker compose` 都带 `--project-directory deploy`。这样不管当前目录在哪，都会读 `deploy/.env` 里的 `SITE_DOMAIN`。
 
-三个容器都不设时区，保持 UTC。不要自己加 `TZ`。后端是单个进程，不要加 worker，也不要换成 gunicorn。
+容器都不设时区，保持 UTC。不要自己加 `TZ`。web 只跑一个进程即可，后台任务由 worker 容器负责，worker 只能开一个。也不要换成 gunicorn。
 
 ## 1. 首次部署
 
@@ -28,10 +28,10 @@ docker compose --project-directory deploy -f deploy/docker-compose.yml up -d --b
 
 ```bash
 docker compose --project-directory deploy -f deploy/docker-compose.yml ps
-docker compose --project-directory deploy -f deploy/docker-compose.yml logs app --tail 100
+docker compose --project-directory deploy -f deploy/docker-compose.yml logs worker --tail 100
 ```
 
-日志里应有这三行，且没有报错：
+在 `worker` 的日志里应有这三行，且没有报错。`app` 的日志里不应出现这三行：
 
 - `[diary_scheduler] 日记常驻排程已启动`
 - `[proactive] 主动排程已启动`
@@ -102,7 +102,7 @@ app 启动时会把 `long_memory.content` 里以「用户」开头的文字替�
 
 ```bash
 git pull
-docker compose --project-directory deploy -f deploy/docker-compose.yml up -d --build app
+docker compose --project-directory deploy -f deploy/docker-compose.yml up -d --build app worker
 ```
 
 `--build` 不能省。省了的话还是旧镜像，拉下来的代码不会进容器。
@@ -119,5 +119,43 @@ docker compose --project-directory deploy -f deploy/docker-compose.yml up -d
 
 ```bash
 docker compose --project-directory deploy -f deploy/docker-compose.yml logs app --tail 100
+docker compose --project-directory deploy -f deploy/docker-compose.yml logs worker --tail 100
 curl https://你的域名/health
+```
+
+## 6. 备份与恢复
+
+备份脚本是 `deploy/backup.sh`。它从 `deploy/.env` 读 `POSTGRES_USER` 和 `POSTGRES_DB`，把自定义格式的 dump 写到 `deploy/backups/gojo-YYYYmmdd-HHMM.dump`，并删掉 14 天前的 `.dump`。设置了 `COS_BUCKET` 且机器上有 `coscli` 时，会再上传到 `cos://$COS_BUCKET/gojo-backups/`；没有就跳过。
+
+先建目录，再挂每天凌晨 4 点的 crontab（把路径换成仓库实际位置）：
+
+```bash
+mkdir -p deploy/backups
+crontab -e
+```
+
+```cron
+0 4 * * * cd /path/to/gojo_pub && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
+```
+
+每月做一次恢复演练。用一份刚导出的 dump，起一个临时库，对照几张核心表的行数，然后删掉临时容器。`<dump>` 换成 `deploy/backups/` 里的文件名。
+
+```bash
+docker run -d --name gojo-restore-drill -e POSTGRES_PASSWORD=restore-drill postgres:18-alpine
+docker exec gojo-restore-drill pg_isready -U postgres
+docker cp deploy/backups/<dump> gojo-restore-drill:/tmp/gojo.dump
+docker exec gojo-restore-drill pg_restore --no-owner --no-acl -U postgres -d postgres /tmp/gojo.dump
+```
+
+`pg_restore` 碰到无害警告时退出码也可能不是 0。先看输出，再对行数。线上库和临时库各跑一次：
+
+```bash
+docker compose --project-directory deploy -f deploy/docker-compose.yml exec -T db psql -U gojo -d gojo -c "SELECT 'characters' AS t, count(*) FROM characters UNION ALL SELECT 'short_memory', count(*) FROM short_memory UNION ALL SELECT 'long_memory', count(*) FROM long_memory UNION ALL SELECT 'character_memory', count(*) FROM character_memory UNION ALL SELECT 'tasks', count(*) FROM tasks ORDER BY 1;"
+docker exec gojo-restore-drill psql -U postgres -d postgres -c "SELECT 'characters' AS t, count(*) FROM characters UNION ALL SELECT 'short_memory', count(*) FROM short_memory UNION ALL SELECT 'long_memory', count(*) FROM long_memory UNION ALL SELECT 'character_memory', count(*) FROM character_memory UNION ALL SELECT 'tasks', count(*) FROM tasks ORDER BY 1;"
+```
+
+表名和行数一致就可以拆掉临时容器：
+
+```bash
+docker rm -f gojo-restore-drill
 ```

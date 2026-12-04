@@ -34,7 +34,7 @@ def _claude(system_prompt, messages, max_tokens, temperature, prefer_fast=False)
     if not api_key:
         raise LLMError('ANTHROPIC_KEY 未设置')
     import anthropic
-    client = anthropic.Anthropic(api_key=api_key)
+    client = anthropic.Anthropic(api_key=api_key, timeout=60)
     model = (_clean('MODEL_JP_AUX', 'claude-haiku-4-5-20251001') if prefer_fast
              else _clean('MODEL_MAIN', 'claude-sonnet-4-5-20250929'))
     try:
@@ -59,7 +59,7 @@ def _deepseek(system_prompt, messages, max_tokens, temperature):
         base_url = DEFAULT_DEEPSEEK_BASE
 
     from openai import OpenAI
-    client = OpenAI(api_key=api_key, base_url=base_url)
+    client = OpenAI(api_key=api_key, base_url=base_url, timeout=60)
     full = [{'role': 'system', 'content': system_prompt}] + messages
     try:
         resp = client.chat.completions.create(

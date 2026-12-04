@@ -47,7 +47,7 @@ def _mask(v: str) -> str:
 
 
 @router.get('/settings')
-async def get_settings():
+def get_settings():
     out = {}
     for key in ALLOWED:
         v = config.get_setting(key)
@@ -56,42 +56,45 @@ async def get_settings():
 
 
 @router.put('/settings')
-async def update_settings(data: dict):
+def update_settings(data: dict):
     updated, rejected = [], []
     conn = get_conn()
-    cur = conn.cursor()
-    for key, value in (data or {}).items():
-        if key not in ALLOWED:
-            rejected.append(key)
-            continue
-        # 密钥字段：如果传回来的是打码值，说明用户没改，跳过
-        sval = '' if value is None else str(value)
-        if key in SECRETS and '****' in sval:
-            continue
-        cur.execute(
+    try:
+        cur = conn.cursor()
+        for key, value in (data or {}).items():
+            if key not in ALLOWED:
+                rejected.append(key)
+                continue
+            # 密钥字段：如果传回来的是打码值，说明用户没改，跳过
+            sval = '' if value is None else str(value)
+            if key in SECRETS and '****' in sval:
+                continue
+            cur.execute(
             '''INSERT INTO settings (key, value) VALUES (%s, %s)
                ON CONFLICT (key) DO UPDATE SET
                  value = EXCLUDED.value,
                  updated_at = CURRENT_TIMESTAMP''',
             (key, sval)
         )
-        updated.append(key)
-    conn.commit()
-    cur.close()
-    conn.close()
+            updated.append(key)
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    config.clear_settings_cache()
-    rag_keys = {'USE_RAG', 'EMBED_API_KEY', 'EMBED_BASE_URL', 'EMBED_MODEL', 'EMBED_DIM',
+        config.clear_settings_cache()
+        rag_keys = {'USE_RAG', 'EMBED_API_KEY', 'EMBED_BASE_URL', 'EMBED_MODEL', 'EMBED_DIM',
                 'DEEPSEEK_KEY', 'DEEPSEEK_BASE_URL'}
-    if rag_keys & set(updated):
-        try:
-            import memory_search
-            memory_search.init_vector_support()
-        except Exception as e:
-            print(f'[settings] RAG 重新初始化跳过：{e}')
-    print(f'[settings] 已更新 {updated}')
-    return JSONResponse({
+        if rag_keys & set(updated):
+            try:
+                import memory_search
+                memory_search.init_vector_support()
+            except Exception as e:
+                print(f'[settings] RAG 重新初始化跳过：{e}')
+        print(f'[settings] 已更新 {updated}')
+        return JSONResponse({
         'ok': True,
         'updated': updated,
         'rejected': rejected or None,
     })
+    finally:
+        conn.close()

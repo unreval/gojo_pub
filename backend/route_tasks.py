@@ -7,12 +7,12 @@ router = APIRouter()
 
 
 @router.get('/tasks')
-async def get_tasks(user_id: str = 'default'):
+def get_tasks(user_id: str = 'default'):
     return JSONResponse({'tasks': list_tasks(user_id)})
 
 
 @router.post('/tasks')
-async def post_task(data: dict):
+def post_task(data: dict):
     user_id = data.get('user_id', 'default')
     title = (data.get('title') or '').strip()
     if not title:
@@ -30,13 +30,13 @@ async def post_task(data: dict):
 
 
 @router.put('/tasks/{task_id}')
-async def put_task(task_id: int, data: dict):
+def put_task(task_id: int, data: dict):
     if not update_task(task_id, data):
         return JSONResponse({'error': 'nothing to update'}, status_code=400)
     return JSONResponse({'ok': True})
 
 
 @router.delete('/tasks/{task_id}')
-async def del_task(task_id: int):
+def del_task(task_id: int):
     delete_task(task_id)
     return JSONResponse({'ok': True})

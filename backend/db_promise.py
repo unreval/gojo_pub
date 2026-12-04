@@ -22,8 +22,9 @@ from db import get_conn
 
 def init_promise_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS proactive_promise (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS proactive_promise (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
         user_id TEXT NOT NULL DEFAULT 'default',
@@ -37,12 +38,14 @@ def init_promise_table():
         is_active BOOLEAN DEFAULT TRUE,          -- 用户撤销 = false
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_user_active ON proactive_promise(user_id, character_id, is_active)')
-    cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_due ON proactive_promise(is_active, is_fired, trigger_at)')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[promise] 约定表已就绪')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_user_active ON proactive_promise(user_id, character_id, is_active)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_due ON proactive_promise(is_active, is_fired, trigger_at)')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[promise] 约定表已就绪')
+    finally:
+        conn.close()
 
 
 def add_promise(character_id, user_id, trigger_kind, context,
@@ -58,17 +61,20 @@ def add_promise(character_id, user_id, trigger_kind, context,
         raise ValueError('daily 类型必须传 trigger_time (HH:MM)')
 
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO proactive_promise
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO proactive_promise
         (character_id, user_id, trigger_kind, trigger_at, trigger_time, context, origin_text)
         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id''',
         (character_id, user_id, trigger_kind, trigger_at, trigger_time, context, origin_text)
     )
-    pid = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    return pid
+        pid = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        conn.close()
+        return pid
+    finally:
+        conn.close()
 
 
 def get_due_promises(now):
@@ -80,95 +86,107 @@ def get_due_promises(now):
     返回: [{id, character_id, user_id, trigger_kind, context, ...}, ...]
     """
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    # 一次性:未触发 + 到点
-    cur.execute('''SELECT id, character_id, user_id, trigger_kind, context, origin_text
+        # 一次性:未触发 + 到点
+        cur.execute('''SELECT id, character_id, user_id, trigger_kind, context, origin_text
                    FROM proactive_promise
                    WHERE is_active = TRUE AND trigger_kind = 'once'
                      AND is_fired = FALSE AND trigger_at <= %s
                    ORDER BY trigger_at ASC''',
                 (now,))
-    once_rows = cur.fetchall()
+        once_rows = cur.fetchall()
 
-    # 每天:今天未触发 + 时刻已经过
-    #   条件:last_fired_at 是 NULL 或不是今天,并且 HH:MM 已经过了
-    hh_mm = now.strftime('%H:%M')
-    today_date = now.date()
-    cur.execute('''SELECT id, character_id, user_id, trigger_kind, context, origin_text, trigger_time
+        # 每天:今天未触发 + 时刻已经过
+        #   条件:last_fired_at 是 NULL 或不是今天,并且 HH:MM 已经过了
+        hh_mm = now.strftime('%H:%M')
+        today_date = now.date()
+        cur.execute('''SELECT id, character_id, user_id, trigger_kind, context, origin_text, trigger_time
                    FROM proactive_promise
                    WHERE is_active = TRUE AND trigger_kind = 'daily'
                      AND trigger_time <= %s
                      AND (last_fired_at IS NULL OR DATE(last_fired_at) < %s)
                    ORDER BY trigger_time ASC''',
                 (hh_mm, today_date))
-    daily_rows = cur.fetchall()
+        daily_rows = cur.fetchall()
 
-    cur.close()
-    conn.close()
+        cur.close()
+        conn.close()
 
-    result = []
-    for r in once_rows:
-        result.append({
+        result = []
+        for r in once_rows:
+            result.append({
             'id': r[0], 'character_id': r[1], 'user_id': r[2],
             'trigger_kind': r[3], 'context': r[4], 'origin_text': r[5],
         })
-    for r in daily_rows:
-        result.append({
+        for r in daily_rows:
+            result.append({
             'id': r[0], 'character_id': r[1], 'user_id': r[2],
             'trigger_kind': r[3], 'context': r[4], 'origin_text': r[5],
             'trigger_time': r[6],
         })
-    return result
+        return result
+    finally:
+        conn.close()
 
 
 def mark_fired(promise_id, fired_at):
     """标记 promise 已触发。once 设 is_fired=true;daily 更新 last_fired_at。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT trigger_kind FROM proactive_promise WHERE id = %s', (promise_id,))
-    row = cur.fetchone()
-    if not row:
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT trigger_kind FROM proactive_promise WHERE id = %s', (promise_id,))
+        row = cur.fetchone()
+        if not row:
+            cur.close()
+            conn.close()
+            return
+        kind = row[0]
+        if kind == 'once':
+            cur.execute('UPDATE proactive_promise SET is_fired = TRUE, last_fired_at = %s WHERE id = %s',
+                    (fired_at, promise_id))
+        else:  # daily
+            cur.execute('UPDATE proactive_promise SET last_fired_at = %s WHERE id = %s',
+                    (fired_at, promise_id))
+        conn.commit()
         cur.close()
         conn.close()
-        return
-    kind = row[0]
-    if kind == 'once':
-        cur.execute('UPDATE proactive_promise SET is_fired = TRUE, last_fired_at = %s WHERE id = %s',
-                    (fired_at, promise_id))
-    else:  # daily
-        cur.execute('UPDATE proactive_promise SET last_fired_at = %s WHERE id = %s',
-                    (fired_at, promise_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+    finally:
+        conn.close()
 
 
 def list_active_promises(character_id, user_id, limit=20):
     """列出用户跟某角色之间的活跃约定(给 LLM 或前端展示用)。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT id, trigger_kind, trigger_at, trigger_time, context, origin_text, created_at
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT id, trigger_kind, trigger_at, trigger_time, context, origin_text, created_at
                    FROM proactive_promise
                    WHERE character_id = %s AND user_id = %s AND is_active = TRUE
                    ORDER BY created_at DESC LIMIT %s''',
                 (character_id, user_id, limit))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [{
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [{
         'id': r[0], 'trigger_kind': r[1],
         'trigger_at': str(r[2]) if r[2] else None,
         'trigger_time': r[3], 'context': r[4], 'origin_text': r[5],
         'created_at': str(r[6]) if r[6] else None,
     } for r in rows]
+    finally:
+        conn.close()
 
 
 def deactivate(promise_id):
     """撤销一个 promise(用户手动或 gojo 判断要撤)。不删除,只置 is_active=false。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE proactive_promise SET is_active = FALSE WHERE id = %s', (promise_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE proactive_promise SET is_active = FALSE WHERE id = %s', (promise_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
