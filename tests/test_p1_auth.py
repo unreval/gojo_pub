@@ -1,4 +1,5 @@
 """P1-A：登录、token、隔离、后台额度和旧数据迁移。"""
+import asyncio
 import importlib.util
 import json
 import os
@@ -110,9 +111,17 @@ def test_t1_login_flow(database, capsys):
         results = []
 
         def once():
-            transport = httpx.ASGITransport(app=_app())
-            with httpx.Client(transport=transport, base_url='http://test') as other:
-                results.append(other.post('/auth/verify', json={'email': race_email, 'code': race_code}).status_code)
+            async def run():
+                transport = httpx.ASGITransport(app=_app())
+                async with httpx.AsyncClient(transport=transport, base_url='http://test') as other:
+                    response = await other.post(
+                        '/auth/verify', json={'email': race_email, 'code': race_code},
+                    )
+                    return response.status_code
+            try:
+                results.append(asyncio.run(run()))
+            except Exception as exc:
+                results.append(repr(exc))
 
         threads = [threading.Thread(target=once) for _ in range(2)]
         for thread in threads:
@@ -123,13 +132,7 @@ def test_t1_login_flow(database, capsys):
         assert _sql('SELECT count(*) FROM users WHERE email = %s', (race_email,), fetch=True) == [(1,)]
 
         same_email = f'same-{uuid.uuid4().hex[:8]}@example.com'
-        same_code = _code(client, same_email, capsys)
-        registered = []
-
-        def register():
-            with TestClient(_app()) as other:
-                registered.append(other.post('/auth/verify', json={'email': same_email, 'code': same_code}).status_code)
-
+        _code(client, same_email, capsys)
         # 同一个码只能成功一次。再准备一个码，让第二个请求走「用户已存在」的登录。
         _sql("UPDATE auth_rate_events SET created_at = now() - interval '2 minutes'")
         other_code = _code(client, same_email, capsys)
@@ -138,9 +141,17 @@ def test_t1_login_flow(database, capsys):
         results.clear()
 
         def claim():
-            transport = httpx.ASGITransport(app=_app())
-            with httpx.Client(transport=transport, base_url='http://test') as other:
-                results.append(other.post('/auth/verify', json={'email': same_email, 'code': other_code}).status_code)
+            async def run():
+                transport = httpx.ASGITransport(app=_app())
+                async with httpx.AsyncClient(transport=transport, base_url='http://test') as other:
+                    response = await other.post(
+                        '/auth/verify', json={'email': same_email, 'code': other_code},
+                    )
+                    return response.status_code
+            try:
+                results.append(asyncio.run(run()))
+            except Exception as exc:
+                results.append(repr(exc))
 
         threads = [threading.Thread(target=claim) for _ in range(2)]
         for thread in threads:
