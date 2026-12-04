@@ -13,7 +13,7 @@ jobs:
         image: postgres:18-alpine
         env:
           POSTGRES_USER: gojo
-          POSTGRES_PASSWORD: gojo
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: gojo
         ports:
           - 5432:5432
@@ -36,8 +36,8 @@ jobs:
         env:
           # 测试值，不是真实密钥。conftest 只用 TEST_POSTGRES_ADMIN_DSN 建一次性库，
           # 且要求主机是 127.0.0.1、库名是 postgres。fork 那条删除测试在 ubuntu 上会一起跑。
-          DATABASE_URL: postgresql://gojo:gojo@127.0.0.1:5432/gojo
-          TEST_POSTGRES_ADMIN_DSN: postgresql://gojo:gojo@127.0.0.1:5432/postgres
+          DATABASE_URL: postgresql://gojo@127.0.0.1:5432/gojo
+          TEST_POSTGRES_ADMIN_DSN: postgresql://gojo@127.0.0.1:5432/postgres
         run: pytest -q
 
   compose:
@@ -50,13 +50,16 @@ jobs:
       - name: 生成 deploy/.env
         run: |
           python3 - <<'PY'
+          import secrets
           from pathlib import Path
           src = Path("deploy/.env.example")
           text = src.read_text(encoding="utf-8")
-          # 只使用测试值。LLM 相关 key 强制留空，不写入任何真实密钥。
+          # 密码只在这次运行里生成，不写进仓库。LLM 相关 key 强制留空。
+          password = secrets.token_hex(16)
+          database_url = "postgresql://gojo:" + password + "@db:5432/gojo"
           repl = {
-              "POSTGRES_PASSWORD": "gojo",
-              "DATABASE_URL": "postgresql://gojo:gojo@db:5432/gojo",
+              "POSTGRES_PASSWORD": password,
+              "DATABASE_URL": database_url,
               "SITE_DOMAIN": "localhost",
               "ANTHROPIC_KEY": "",
               "DEEPSEEK_KEY": "",
