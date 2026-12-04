@@ -10,11 +10,30 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env
+    environment:
+      RUN_BACKGROUND_JOBS: "0"
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     # 不映射端口。外面只走 caddy 的 80/443。
+
+  # worker 只能有一个实例。不要 scale、不要 replicas、不要再复制一份这个服务。
+  # 多开会把日记、主动消息和 memory_jobs 各跑一遍，重复调用 LLM。
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    command: python worker.py
+    environment:
+      RUN_BACKGROUND_JOBS: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # 不映射端口。
 
   db:
     image: postgres:18-alpine

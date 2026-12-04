@@ -78,16 +78,19 @@ def _maybe_peek_diary(character_id):
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             'SELECT COUNT(*) FROM diary_visit WHERE character_id=%s AND user_id=%s AND visited_at >= %s',
             (character_id, TARGET_USER, since_today)
         )
-        cnt = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        if cnt >= 1:
-            return
+            cnt = cur.fetchone()[0]
+            cur.close()
+            conn.close()
+            if cnt >= 1:
+                return
+        finally:
+            conn.close()
     except Exception:
         pass
 
@@ -218,7 +221,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 如果反应完还是气不过 → 上面 jp/zh/emotion 照给,同时 still_bothering=true, revisit_after_hours=数字, revisit_context="..."'''
 
     try:
-        claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY)
+        claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
         _resp, raw = anthropic_create(
             claude_client,
             model=MODEL_JP_AUX,
@@ -397,18 +400,21 @@ def catch_up(user_id=TARGET_USER, character_id=DIARY_CHARACTER):
 
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             'SELECT COUNT(*) FROM diary_visit WHERE character_id=%s AND user_id=%s AND visited_at >= %s',
             (character_id, user_id, _today_start())
         )
-        cnt = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        if cnt < 1 and random.random() < 0.5:
-            peeked = diary_engine.peek_user_diary(character_id, user_id, visited_at=_now())
-            if peeked:
-                result['peeked'] = True
+            cnt = cur.fetchone()[0]
+            cur.close()
+            conn.close()
+            if cnt < 1 and random.random() < 0.5:
+                peeked = diary_engine.peek_user_diary(character_id, user_id, visited_at=_now())
+                if peeked:
+                    result['peeked'] = True
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[diary_scheduler] catch_up 出错:{e}')
     return result

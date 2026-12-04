@@ -53,6 +53,8 @@ def template():
     import db
     db.DATABASE_URL=dsn
     initialize()
+    import db
+    db.close_pool()
     yield admin, raw, name
     with admin.cursor() as cur: cur.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
     admin.close()
@@ -61,6 +63,8 @@ def template():
 @pytest.fixture
 def database(template, monkeypatch):
     admin, raw, source=template
+    import db
+    db.close_pool()
     name='gojo_delete_test_'+uuid.uuid4().hex
     with admin.cursor() as cur:
         cur.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(name),sql.Identifier(source)))
@@ -71,5 +75,6 @@ def database(template, monkeypatch):
     # No paid/external requests are permitted in these tests.
     monkeypatch.setenv('CHARACTER_DELETE_ADMIN_KEY','test-only-admin-key-'+'x'*32)
     yield dsn
+    db.close_pool()
     with admin.cursor() as cur:
         cur.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))

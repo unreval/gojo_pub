@@ -17,7 +17,7 @@ from characters import get_character, retrieve_character_memory
 from utils import extract_json
 
 router = APIRouter()
-claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY)
+claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
 # ══════════════════════════════════════════════
@@ -25,12 +25,12 @@ claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY)
 # ══════════════════════════════════════════════
 
 @router.get('/accounts')
-async def get_accounts(user_id: str = 'default'):
+def get_accounts(user_id: str = 'default'):
     return JSONResponse({'accounts': list_accounts(user_id)})
 
 
 @router.post('/accounts')
-async def post_account(data: dict):
+def post_account(data: dict):
     name = (data.get('name') or '').strip()
     if not name:
         return JSONResponse({'error': 'name required'}, status_code=400)
@@ -45,14 +45,14 @@ async def post_account(data: dict):
 
 
 @router.put('/accounts/{account_id}')
-async def put_account(account_id: int, data: dict):
+def put_account(account_id: int, data: dict):
     if not update_account(account_id, data):
         return JSONResponse({'error': 'nothing to update'}, status_code=400)
     return JSONResponse({'ok': True})
 
 
 @router.delete('/accounts/{account_id}')
-async def del_account(account_id: int):
+def del_account(account_id: int):
     delete_account(account_id)
     return JSONResponse({'ok': True})
 
@@ -62,12 +62,12 @@ async def del_account(account_id: int):
 # ══════════════════════════════════════════════
 
 @router.get('/accounting/records')
-async def get_records(user_id: str = 'default', limit: int = 200):
+def get_records(user_id: str = 'default', limit: int = 200):
     return JSONResponse({'records': list_records(user_id, limit=limit)})
 
 
 @router.post('/accounting/records')
-async def post_record(data: dict):
+def post_record(data: dict):
     """
     创建一条记录。来源:
     (a) 前端手动加账 modal
@@ -101,7 +101,7 @@ async def post_record(data: dict):
 
 
 @router.delete('/accounting/records/{record_id}')
-async def del_record(record_id: int):
+def del_record(record_id: int):
     delete_record(record_id)
     return JSONResponse({'ok': True})
 
@@ -111,7 +111,7 @@ async def del_record(record_id: int):
 # ══════════════════════════════════════════════
 
 @router.post('/accounting/transfer')
-async def post_transfer(data: dict):
+def post_transfer(data: dict):
     user_id = data.get('user_id', 'default')
     from_id = data.get('from_account_id')
     to_id = data.get('to_account_id')
@@ -146,7 +146,7 @@ async def post_transfer(data: dict):
 # ══════════════════════════════════════════════
 
 @router.get('/accounting/insights')
-async def get_insights(user_id: str = 'default',
+def get_insights(user_id: str = 'default',
                        character_id: str = DEFAULT_CHARACTER_ID):
     summary = summary_last_n_days(user_id, days=30)
 

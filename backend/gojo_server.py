@@ -49,8 +49,8 @@ app.add_middleware(
 )
 
 
-@app.on_event('startup')
-async def startup():
+def init_all():
+    """建表、迁移、种子数据。web 和 worker 都调用这一份。"""
     from character_deletion import init_deletion_metadata, init_deletion_guards
     from memory_jobs import init_memory_jobs_table
     init_deletion_metadata()
@@ -81,6 +81,8 @@ async def startup():
     except Exception as e:
         print(f'[startup] RAG 初始化跳过：{e}')
 
+
+def start_background_jobs():
     # 日记排程（角色定期写日记 / 偷看你日记 / 反应你的留言）
     try:
         from diary_scheduler import start_diary_scheduler
@@ -100,6 +102,13 @@ async def startup():
         start_memory_worker()
     except Exception as e:
         print(f'[startup] memory_jobs 启动失败：{e}')
+
+
+@app.on_event('startup')
+async def startup():
+    init_all()
+    if config.RUN_BACKGROUND_JOBS == '1':
+        start_background_jobs()
 
     print('=' * 60)
     print('  GojoAssistant Simple 已启动')

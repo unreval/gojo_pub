@@ -68,18 +68,21 @@ def _all_character_names():
     names = []
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute('SELECT name FROM characters')
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        for (n,) in rows:
-            if not n:
-                continue
-            names.append(n)
-            if len(n) >= 3:
-                names.append(n[:2])   # 五条 / 夏油 / 波风
-                names.append(n[-2:])  # 条悟 / 油杰 / 水门
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT name FROM characters')
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            for (n,) in rows:
+                if not n:
+                    continue
+                names.append(n)
+                if len(n) >= 3:
+                    names.append(n[:2])   # 五条 / 夏油 / 波风
+                    names.append(n[-2:])  # 条悟 / 油杰 / 水门
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[memory] 读取角色名失败：{e}')
     _char_names_cache = list(dict.fromkeys(names))  # 去重保序
@@ -90,18 +93,21 @@ def _all_character_names():
 
 def save_short_memory(user_id, role, content, character_id=DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         'INSERT INTO short_memory (user_id, character_id, role, content) VALUES (%s, %s, %s, %s)',
         (user_id, character_id, role, content)
     )
-    cur.execute('''DELETE FROM short_memory WHERE user_id = %s AND character_id = %s AND id NOT IN (
+        cur.execute('''DELETE FROM short_memory WHERE user_id = %s AND character_id = %s AND id NOT IN (
         SELECT id FROM short_memory WHERE user_id = %s AND character_id = %s
         ORDER BY timestamp DESC LIMIT 100)''',
         (user_id, character_id, user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def _short_limit(n):
@@ -118,8 +124,9 @@ def get_short_memory(user_id, n=6, character_id=DEFAULT_CHARACTER_ID):
     标记只在读取时拼接，不改数据库内容。"""
     limit = _short_limit(n)
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT role, content, timestamp FROM short_memory
            WHERE user_id = %s AND character_id = %s
              AND timestamp >= NOW() - (%s * INTERVAL '1 hour')
@@ -127,64 +134,72 @@ def get_short_memory(user_id, n=6, character_id=DEFAULT_CHARACTER_ID):
            LIMIT %s''',
         (user_id, character_id, SHORT_MEMORY_HOURS, limit)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    now = datetime.now(CN_TZ)
-    today = now.date()
-    result = []
-    for role, content, ts in reversed(rows):
-        marker = ''
-        if ts is not None:
-            # 数据库存的是 UTC，换算到北京时间再判断
-            ts_cn = ts.replace(tzinfo=timezone.utc).astimezone(CN_TZ)
-            gap_seconds = (now - ts_cn).total_seconds()
-            # ★ v3.2 修时间判断 bug:
-            #   老代码只在 ≥2h 时标时间戳,导致 13 分钟前说的晚安、
-            #   现在再打招呼,LLM 完全看不到时间差,可能误以为已经隔了一觉。
-            #   新阈值:超过 10 分钟就打时间戳。10 分钟内的快速对话保持自然。
-            if gap_seconds >= 600:   # 10 分钟
-                d = ts_cn.date()
-                if d == today:
-                    day_label = '今天'
-                elif (today - d).days == 1:
-                    day_label = '昨天'
-                else:
-                    day_label = f'{d.month}月{d.day}日'
-                marker = f'【{day_label}{ts_cn.strftime("%H:%M")}的消息】'
-        result.append((role, marker + content if marker else content))
-    return result
+        now = datetime.now(CN_TZ)
+        today = now.date()
+        result = []
+        for role, content, ts in reversed(rows):
+            marker = ''
+            if ts is not None:
+                # 数据库存的是 UTC，换算到北京时间再判断
+                ts_cn = ts.replace(tzinfo=timezone.utc).astimezone(CN_TZ)
+                gap_seconds = (now - ts_cn).total_seconds()
+                # ★ v3.2 修时间判断 bug:
+                #   老代码只在 ≥2h 时标时间戳,导致 13 分钟前说的晚安、
+                #   现在再打招呼,LLM 完全看不到时间差,可能误以为已经隔了一觉。
+                #   新阈值:超过 10 分钟就打时间戳。10 分钟内的快速对话保持自然。
+                if gap_seconds >= 600:   # 10 分钟
+                    d = ts_cn.date()
+                    if d == today:
+                        day_label = '今天'
+                    elif (today - d).days == 1:
+                        day_label = '昨天'
+                    else:
+                        day_label = f'{d.month}月{d.day}日'
+                    marker = f'【{day_label}{ts_cn.strftime("%H:%M")}的消息】'
+            result.append((role, marker + content if marker else content))
+        return result
+    finally:
+        conn.close()
 
 
 def get_recent_openings(user_id, n=5, character_id=DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT content FROM short_memory
            WHERE user_id = %s AND character_id = %s AND role = 'assistant'
            ORDER BY timestamp DESC LIMIT %s''',
         (user_id, character_id, n)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [r[0].strip()[:5] for r in rows if r[0].strip()]
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [r[0].strip()[:5] for r in rows if r[0].strip()]
+    finally:
+        conn.close()
 
 
 def get_last_assistant_reply(user_id, character_id=DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT content FROM short_memory
            WHERE user_id = %s AND character_id = %s AND role = 'assistant'
            ORDER BY timestamp DESC LIMIT 1''',
         (user_id, character_id)
     )
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    return row[0] if row else ''
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        return row[0] if row else ''
+    finally:
+        conn.close()
 
 
 # ────────── 第 1 层：用户事实（长期记忆，shared 共享桶）──────────
@@ -219,68 +234,80 @@ def notify_memory_changed(table, row_id=None, content=None, deleted=False):
 
 def save_long_memory(user_id, content, category=None, character_id=DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         'SELECT content FROM long_memory WHERE user_id = %s AND character_id = %s',
         (user_id, character_id)
     )
-    existing = cur.fetchall()
-    for (e,) in existing:
-        if _too_similar(content, e):
-            cur.close(); conn.close()
-            print(f'[{user_id}] 记忆重复，跳过：{content}（已有：{e}）')
-            return False
-    cur.execute(
+        existing = cur.fetchall()
+        for (e,) in existing:
+            if _too_similar(content, e):
+                cur.close(); conn.close()
+                print(f'[{user_id}] 记忆重复，跳过：{content}（已有：{e}）')
+                return False
+        cur.execute(
         'INSERT INTO long_memory (user_id, character_id, content, category) VALUES (%s, %s, %s, %s) RETURNING id',
         (user_id, character_id, content, category)
     )
-    new_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    _bg_embed('long_memory', new_id, content)   # ★ RAG 启用时后台补向量
-    return True
+        new_id = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        conn.close()
+        _bg_embed('long_memory', new_id, content)   # ★ RAG 启用时后台补向量
+        return True
+    finally:
+        conn.close()
 
 
 def get_long_memory(user_id, character_id=DEFAULT_CHARACTER_ID):
     """返回该角色专属记忆 + 共享用户事实（shared 桶）。[(content, timestamp, category)]"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT content, timestamp, category FROM long_memory
            WHERE user_id = %s AND character_id IN (%s, %s)
            ORDER BY timestamp DESC LIMIT 40''',
         (user_id, character_id, SHARED_CHARACTER_ID)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [(r[0], r[1], r[2] or '其他') for r in rows]
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [(r[0], r[1], r[2] or '其他') for r in rows]
+    finally:
+        conn.close()
 
 
 def _get_memories_with_id(user_id, character_id=DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT id, content FROM long_memory
            WHERE user_id = %s AND character_id IN (%s, %s)
            ORDER BY timestamp DESC LIMIT 40''',
         (user_id, character_id, SHARED_CHARACTER_ID)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [(r[0], r[1]) for r in rows]
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [(r[0], r[1]) for r in rows]
+    finally:
+        conn.close()
 
 
 def delete_long_memory(memory_id):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
-    notify_memory_changed('long_memory', deleted=True)
+    try:
+        cur = conn.cursor()
+        cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        notify_memory_changed('long_memory', deleted=True)
+    finally:
+        conn.close()
 
 
 # ────────── 第 2/3 层：羁绊记忆（我们之间的事 / 她告诉我的事）──────────
@@ -367,39 +394,42 @@ def _bigrams(s: str) -> set:
 def save_bond_memory(user_id, character_id, kind, content):
     """kind='between'（我们之间）或 'told'（她告诉我的）。带去重。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         'SELECT content FROM bond_memory WHERE user_id = %s AND character_id = %s AND kind = %s',
         (user_id, character_id, kind)
     )
-    existing = cur.fetchall()
-    for (e,) in existing:
-        if _too_similar(content, e):
-            cur.close(); conn.close()
-            print(f'[{user_id}] 羁绊记忆重复，跳过：{content}（已有：{e}）')
-            return False
-    cur.execute(
+        existing = cur.fetchall()
+        for (e,) in existing:
+            if _too_similar(content, e):
+                cur.close(); conn.close()
+                print(f'[{user_id}] 羁绊记忆重复，跳过：{content}（已有：{e}）')
+                return False
+        cur.execute(
         'INSERT INTO bond_memory (user_id, character_id, kind, content) VALUES (%s, %s, %s, %s) RETURNING id',
         (user_id, character_id, kind, content)
     )
-    new_id = cur.fetchone()[0]
+        new_id = cur.fetchone()[0]
 
-    # ★ 两级召回：尝试关联到一条 long_memory
-    try:
-        from smart_recall import link_bond_to_fact
-        fact_id = link_bond_to_fact(user_id, character_id, content)
-        if fact_id:
-            cur.execute('UPDATE bond_memory SET linked_fact_id = %s WHERE id = %s',
+        # ★ 两级召回：尝试关联到一条 long_memory
+        try:
+            from smart_recall import link_bond_to_fact
+            fact_id = link_bond_to_fact(user_id, character_id, content)
+            if fact_id:
+                cur.execute('UPDATE bond_memory SET linked_fact_id = %s WHERE id = %s',
                         (fact_id, new_id))
-            print(f'[{user_id}] 🔗 bond #{new_id} 关联到 fact #{fact_id}')
-    except Exception:
-        pass  # 关联失败不影响存入
+                print(f'[{user_id}] 🔗 bond #{new_id} 关联到 fact #{fact_id}')
+        except Exception:
+            pass  # 关联失败不影响存入
 
-    conn.commit()
-    cur.close()
-    conn.close()
-    _bg_embed('bond_memory', new_id, content)   # ★ RAG 启用时后台补向量
-    return True
+        conn.commit()
+        cur.close()
+        conn.close()
+        _bg_embed('bond_memory', new_id, content)   # ★ RAG 启用时后台补向量
+        return True
+    finally:
+        conn.close()
 
 
 def merge_bond_memories(user_id, character_id, kind, replaces, new_content):
@@ -500,35 +530,41 @@ def merge_bond_memories(user_id, character_id, kind, replaces, new_content):
 def get_bond_memories(user_id, character_id, kind=None, limit=30):
     """返回 [(id, content, timestamp)]，新→旧。kind=None 时返回全部种类。"""
     conn = get_conn()
-    cur = conn.cursor()
-    if kind:
-        cur.execute(
+    try:
+        cur = conn.cursor()
+        if kind:
+            cur.execute(
             '''SELECT id, content, timestamp FROM bond_memory
                WHERE user_id = %s AND character_id = %s AND kind = %s
                ORDER BY timestamp DESC LIMIT %s''',
             (user_id, character_id, kind, limit)
         )
-    else:
-        cur.execute(
+        else:
+            cur.execute(
             '''SELECT id, content, timestamp FROM bond_memory
                WHERE user_id = %s AND character_id = %s
                ORDER BY timestamp DESC LIMIT %s''',
             (user_id, character_id, limit)
         )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return rows
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return rows
+    finally:
+        conn.close()
 
 
 def delete_bond_memory(memory_id):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM bond_memory WHERE id = %s', (memory_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
-    notify_memory_changed('bond_memory', deleted=True)
+    try:
+        cur = conn.cursor()
+        cur.execute('DELETE FROM bond_memory WHERE id = %s', (memory_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        notify_memory_changed('bond_memory', deleted=True)
+    finally:
+        conn.close()
 
 
 # ────────── 认识时长（按角色最早共同痕迹算，不是全局app天数）──────────
@@ -537,21 +573,24 @@ def get_first_interaction_days(user_id, character_id):
     """返回和【这个角色】最早的共同痕迹距今多少天；完全没有痕迹返回 None。
     依据：该角色的羁绊记忆 + 该角色专属长期记忆 + 该角色的短期记忆，取最早时间。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT LEAST(
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT LEAST(
         COALESCE((SELECT MIN(timestamp) FROM bond_memory  WHERE user_id=%s AND character_id=%s), 'infinity'::timestamp),
         COALESCE((SELECT MIN(timestamp) FROM long_memory  WHERE user_id=%s AND character_id=%s), 'infinity'::timestamp),
         COALESCE((SELECT MIN(timestamp) FROM short_memory WHERE user_id=%s AND character_id=%s), 'infinity'::timestamp)
     )''', (user_id, character_id, user_id, character_id, user_id, character_id))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    earliest = row[0] if row else None
-    # psycopg2 会把 'infinity' 转成 9999 年的 datetime.max
-    if earliest is None or str(earliest) == 'infinity' or getattr(earliest, 'year', 0) >= 9000:
-        return None
-    days = (datetime.utcnow() - earliest).days
-    return max(days, 0)
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        earliest = row[0] if row else None
+        # psycopg2 会把 'infinity' 转成 9999 年的 datetime.max
+        if earliest is None or str(earliest) == 'infinity' or getattr(earliest, 'year', 0) >= 9000:
+            return None
+        days = (datetime.utcnow() - earliest).days
+        return max(days, 0)
+    finally:
+        conn.close()
 
 
 # ────────── 用户统计（聊天天数）──────────
@@ -559,38 +598,44 @@ def get_first_interaction_days(user_id, character_id):
 def update_chat_days(user_id):
     today = datetime.now(CN_TZ).strftime('%Y-%m-%d')
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT first_chat_date, last_chat_date, total_days FROM user_stats WHERE user_id = %s', (user_id,))
-    row = cur.fetchone()
-    if not row:
-        cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT first_chat_date, last_chat_date, total_days FROM user_stats WHERE user_id = %s', (user_id,))
+        row = cur.fetchone()
+        if not row:
+            cur.execute(
             'INSERT INTO user_stats (user_id, first_chat_date, last_chat_date, total_days) VALUES (%s, %s, %s, 1)',
             (user_id, today, today)
         )
-        total_days = 1
-    else:
-        first_date, last_date, total_days = row
-        if last_date != today:
-            total_days += 1
-            cur.execute(
+            total_days = 1
+        else:
+            first_date, last_date, total_days = row
+            if last_date != today:
+                total_days += 1
+                cur.execute(
                 'UPDATE user_stats SET last_chat_date = %s, total_days = %s WHERE user_id = %s',
                 (today, total_days, user_id)
             )
-    conn.commit()
-    cur.close()
-    conn.close()
-    return total_days
+        conn.commit()
+        cur.close()
+        conn.close()
+        return total_days
+    finally:
+        conn.close()
 
 
 def get_chat_days(user_id):
     """实际"聊过天的天数"（不含没说话的日子）。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT total_days FROM user_stats WHERE user_id = %s', (user_id,))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    return row[0] if row else 0
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT total_days FROM user_stats WHERE user_id = %s', (user_id,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        return row[0] if row else 0
+    finally:
+        conn.close()
 
 
 def get_companion_days(user_id):
@@ -598,19 +643,22 @@ def get_companion_days(user_id):
     主页显示用这个：哪怕某天没说话，日子也照样在走——这才叫陪伴。
     （旧的 total_days 只数"开口说过话的天数"，所以会停在 27 不动。）"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT first_chat_date FROM user_stats WHERE user_id = %s', (user_id,))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    if not row or not row[0]:
-        return 0
     try:
-        first = datetime.strptime(str(row[0])[:10], '%Y-%m-%d').date()
-        today = datetime.now(CN_TZ).date()
-        return max((today - first).days + 1, 1)
-    except Exception:
-        return 0
+        cur = conn.cursor()
+        cur.execute('SELECT first_chat_date FROM user_stats WHERE user_id = %s', (user_id,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        if not row or not row[0]:
+            return 0
+        try:
+            first = datetime.strptime(str(row[0])[:10], '%Y-%m-%d').date()
+            today = datetime.now(CN_TZ).date()
+            return max((today - first).days + 1, 1)
+        except Exception:
+            return 0
+    finally:
+        conn.close()
 
 
 # ────────── 记忆自动纠错 ──────────

@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 @router.get('/config/status')
-async def config_status():
+def config_status():
     import config as cfg
 
     def has(*names):
@@ -22,10 +22,13 @@ async def config_status():
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute('SELECT 1')
-        cur.close()
-        conn.close()
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT 1')
+            cur.close()
+            conn.close()
+        finally:
+            conn.close()
     except Exception:
         db_ok = False
 

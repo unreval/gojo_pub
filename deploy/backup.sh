@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# 每日备份。在仓库根目录执行：bash deploy/backup.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+log() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
+}
+
+read_env() {
+  local key="$1"
+  local file="$2"
+  local line val
+  line="$(grep -E "^${key}=" "$file" | tail -n 1 || true)"
+  if [[ -z "$line" ]]; then
+    log "deploy/.env 里没有 ${key}"
+    exit 1
+  fi
+  val="${line#*=}"
+  val="${val%$'\r'}"
+  if [[ "$val" == \"*\" && "$val" == *\" ]]; then
+    val="${val:1:${#val}-2}"
+  elif [[ "$val" == \'*\' && "$val" == *\' ]]; then
+    val="${val:1:${#val}-2}"
+  fi
+  printf '%s' "$val"
+}
+
+ENV_FILE="$ROOT/deploy/.env"
+if [[ ! -f "$ENV_FILE" ]]; then
+  log "找不到 deploy/.env"
+  exit 1
+fi
+
+POSTGRES_USER="$(read_env POSTGRES_USER "$ENV_FILE")"
+POSTGRES_DB="$(read_env POSTGRES_DB "$ENV_FILE")"
+if [[ -z "$POSTGRES_USER" || -z "$POSTGRES_DB" ]]; then
+  log "POSTGRES_USER 或 POSTGRES_DB 为空"
+  exit 1
+fi
+
+mkdir -p "$ROOT/deploy/backups"
+STAMP="$(date '+%Y%m%d-%H%M')"
+OUT="$ROOT/deploy/backups/gojo-${STAMP}.dump"
+
+log "开始导出 ${POSTGRES_DB}（用户 ${POSTGRES_USER}）"
+docker compose --project-directory deploy -f deploy/docker-compose.yml exec -T db \
+  pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$OUT"
+
+log "检查导出文件大小"
+SIZE="$(wc -c < "$OUT" | tr -d '[:space:]')"
+if [[ -z "$SIZE" || "$SIZE" -le 0 ]]; then
+  log "导出文件大小为 0，失败"
+  exit 1
+fi
+log "导出完成 ${OUT}（${SIZE} 字节）"
+
+log "删除 14 天前的 dump"
+find "$ROOT/deploy/backups" -name '*.dump' -type f -mtime +14 -print -delete
+
+if [[ -n "${COS_BUCKET:-}" ]] && command -v coscli >/dev/null 2>&1; then
+  log "上传到 cos://${COS_BUCKET}/gojo-backups/"
+  coscli cp "$OUT" "cos://${COS_BUCKET}/gojo-backups/"
+  log "上传完成"
+else
+  log "未配置 COS_BUCKET 或系统里没有 coscli，跳过上传"
+fi
+
+log "备份结束"

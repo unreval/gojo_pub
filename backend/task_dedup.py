@@ -68,8 +68,9 @@ def find_similar_task(user_id: str, title: str, due_date, due_time):
     返回 (task_id, notification_id, existing_title)，没有就返回 None。
     已完成的历史任务不参与——那些是过去的事，不该拦住新提醒。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT id, title, notification_id FROM tasks
            WHERE user_id = %s AND completed = FALSE
              AND COALESCE(due_date, '') = COALESCE(%s, '')
@@ -77,11 +78,13 @@ def find_similar_task(user_id: str, title: str, due_date, due_time):
            ORDER BY id DESC LIMIT 30''',
         (user_id, due_date, due_time)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    for tid, existing_title, notif in rows:
-        if title_similar(title, existing_title):
-            return (tid, notif, existing_title)
-    return None
+        for tid, existing_title, notif in rows:
+            if title_similar(title, existing_title):
+                return (tid, notif, existing_title)
+        return None
+    finally:
+        conn.close()

@@ -17,16 +17,19 @@ EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send'
 
 def init_push_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS push_token (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS push_token (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         token TEXT NOT NULL UNIQUE,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[push] 推送 token 表已就绪')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[push] 推送 token 表已就绪')
+    finally:
+        conn.close()
 
 
 def save_token(user_id, token):
@@ -34,27 +37,33 @@ def save_token(user_id, token):
     if not token:
         return False
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''INSERT INTO push_token (user_id, token, updated_at)
            VALUES (%s, %s, CURRENT_TIMESTAMP)
            ON CONFLICT (token) DO UPDATE SET user_id=EXCLUDED.user_id, updated_at=CURRENT_TIMESTAMP''',
         (user_id, token)
     )
-    conn.commit()
-    cur.close()
-    conn.close()
-    return True
+        conn.commit()
+        cur.close()
+        conn.close()
+        return True
+    finally:
+        conn.close()
 
 
 def get_tokens(user_id):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT token FROM push_token WHERE user_id=%s', (user_id,))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [r[0] for r in rows]
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT token FROM push_token WHERE user_id=%s', (user_id,))
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [r[0] for r in rows]
+    finally:
+        conn.close()
 
 
 def push_to_user(user_id, title, body, data=None):

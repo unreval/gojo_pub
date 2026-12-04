@@ -19,8 +19,9 @@ from db import get_conn
 
 def init_schedule_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS char_schedule (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS char_schedule (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
@@ -33,15 +34,17 @@ def init_schedule_table():
         can_reply BOOLEAN DEFAULT TRUE,  -- 这段时间能不能回消息
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_sched_lookup
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_sched_lookup
                    ON char_schedule (character_id, user_id, sched_date, start_time)''')
-    # 同一天同一个开始时间只留一条,重复生成不会翻倍
-    cur.execute('''CREATE UNIQUE INDEX IF NOT EXISTS idx_sched_uniq
+        # 同一天同一个开始时间只留一条,重复生成不会翻倍
+        cur.execute('''CREATE UNIQUE INDEX IF NOT EXISTS idx_sched_uniq
                    ON char_schedule (character_id, user_id, sched_date, start_time)''')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[init] 角色日程表已就绪：char_schedule')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[init] 角色日程表已就绪：char_schedule')
+    finally:
+        conn.close()
 
 
 def save_schedule(character_id, user_id, sched_date, items):
@@ -85,21 +88,24 @@ def save_schedule(character_id, user_id, sched_date, items):
 def get_schedule(character_id, user_id, sched_date):
     """取某天的完整日程,按开始时间排序。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT id, start_time, end_time, title, location, note, can_reply
            FROM char_schedule
            WHERE character_id=%s AND user_id=%s AND sched_date=%s
            ORDER BY start_time ASC''',
         (character_id, user_id, sched_date))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return [{
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [{
         'id': r[0], 'start_time': r[1], 'end_time': r[2],
         'title': r[3], 'location': r[4] or '', 'note': r[5] or '',
         'can_reply': bool(r[6]),
     } for r in rows]
+    finally:
+        conn.close()
 
 
 def get_current_activity(character_id, user_id, now: datetime):
@@ -109,24 +115,27 @@ def get_current_activity(character_id, user_id, now: datetime):
     """
     hhmm = now.strftime('%H:%M')
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT id, start_time, end_time, title, location, note, can_reply
            FROM char_schedule
            WHERE character_id=%s AND user_id=%s AND sched_date=%s
              AND start_time <= %s AND end_time > %s
            ORDER BY start_time DESC LIMIT 1''',
         (character_id, user_id, now.date(), hhmm, hhmm))
-    r = cur.fetchone()
-    cur.close()
-    conn.close()
-    if not r:
-        return None
-    return {
+        r = cur.fetchone()
+        cur.close()
+        conn.close()
+        if not r:
+            return None
+        return {
         'id': r[0], 'start_time': r[1], 'end_time': r[2],
         'title': r[3], 'location': r[4] or '', 'note': r[5] or '',
         'can_reply': bool(r[6]),
     }
+    finally:
+        conn.close()
 
 
 def get_next_free_time(character_id, user_id, now: datetime):
@@ -137,46 +146,55 @@ def get_next_free_time(character_id, user_id, now: datetime):
     """
     hhmm = now.strftime('%H:%M')
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT start_time, end_time, can_reply FROM char_schedule
            WHERE character_id=%s AND user_id=%s AND sched_date=%s
              AND end_time > %s
            ORDER BY start_time ASC''',
         (character_id, user_id, now.date(), hhmm))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    if not rows:
-        return None
-    for st, et, can_reply in rows:
-        if can_reply:
-            # 已经在这个时段里(理论上不该发生)就用现在,否则用它的开始时间
-            return max(st, hhmm) if st <= hhmm else st
-    # 后面全忙 → 最后一段结束时
-    return rows[-1][1]
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        if not rows:
+            return None
+        for st, et, can_reply in rows:
+            if can_reply:
+                # 已经在这个时段里(理论上不该发生)就用现在,否则用它的开始时间
+                return max(st, hhmm) if st <= hhmm else st
+        # 后面全忙 → 最后一段结束时
+        return rows[-1][1]
+    finally:
+        conn.close()
 
 
 def has_schedule(character_id, user_id, sched_date) -> bool:
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         'SELECT 1 FROM char_schedule WHERE character_id=%s AND user_id=%s AND sched_date=%s LIMIT 1',
         (character_id, user_id, sched_date))
-    ok = cur.fetchone() is not None
-    cur.close()
-    conn.close()
-    return ok
+        ok = cur.fetchone() is not None
+        cur.close()
+        conn.close()
+        return ok
+    finally:
+        conn.close()
 
 
 def clear_schedule(character_id, user_id, sched_date):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         'DELETE FROM char_schedule WHERE character_id=%s AND user_id=%s AND sched_date=%s',
         (character_id, user_id, sched_date))
-    n = cur.rowcount
-    conn.commit()
-    cur.close()
-    conn.close()
-    return n
+        n = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        return n
+    finally:
+        conn.close()

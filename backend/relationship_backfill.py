@@ -97,42 +97,45 @@ _BACKFILL_SYSTEM_PROMPT = '''你是一个关系状态评估员。你会看到某
 def collect_history(user_id: str, character_id: str) -> Dict:
     """收集用于评估的所有历史。返回 dict，包含 long_memory / bond_between / bond_told 三段。"""
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    # long_memory 是用户事实（shared，不分角色）
-    cur.execute('''SELECT content, category, timestamp FROM long_memory
+        # long_memory 是用户事实（shared，不分角色）
+        cur.execute('''SELECT content, category, timestamp FROM long_memory
                    WHERE user_id = %s AND character_id IN (%s, 'shared')
                    ORDER BY timestamp ASC''',
                 (user_id, character_id))
-    long_mem = [{'content': r[0], 'category': r[1], 'ts': str(r[2])} for r in cur.fetchall()]
+        long_mem = [{'content': r[0], 'category': r[1], 'ts': str(r[2])} for r in cur.fetchall()]
 
-    cur.execute('''SELECT content, timestamp FROM bond_memory
+        cur.execute('''SELECT content, timestamp FROM bond_memory
                    WHERE user_id = %s AND character_id = %s AND kind = 'between'
                    ORDER BY timestamp ASC''',
                 (user_id, character_id))
-    bond_between = [{'content': r[0], 'ts': str(r[1])} for r in cur.fetchall()]
+        bond_between = [{'content': r[0], 'ts': str(r[1])} for r in cur.fetchall()]
 
-    cur.execute('''SELECT content, timestamp FROM bond_memory
+        cur.execute('''SELECT content, timestamp FROM bond_memory
                    WHERE user_id = %s AND character_id = %s AND kind = 'told'
                    ORDER BY timestamp ASC''',
                 (user_id, character_id))
-    bond_told = [{'content': r[0], 'ts': str(r[1])} for r in cur.fetchall()]
+        bond_told = [{'content': r[0], 'ts': str(r[1])} for r in cur.fetchall()]
 
-    # 顺便统计一下聊天天数，写进 prompt 里当上下文
-    cur.execute('''SELECT COALESCE(total_days, 1) FROM user_stats WHERE user_id = %s''',
+        # 顺便统计一下聊天天数，写进 prompt 里当上下文
+        cur.execute('''SELECT COALESCE(total_days, 1) FROM user_stats WHERE user_id = %s''',
                 (user_id,))
-    row = cur.fetchone()
-    total_days = row[0] if row else 1
+        row = cur.fetchone()
+        total_days = row[0] if row else 1
 
-    cur.close()
-    conn.close()
+        cur.close()
+        conn.close()
 
-    return {
+        return {
         'long_memory': long_mem,
         'bond_between': bond_between,
         'bond_told': bond_told,
         'total_days': total_days,
     }
+    finally:
+        conn.close()
 
 
 def _build_prompt(history: Dict, user_id: str, character_id: str) -> str:
@@ -291,17 +294,20 @@ def is_state_empty(user_id: str, character_id: str) -> bool:
 def _zero_state(user_id: str, character_id: str):
     """force 覆盖前把数值清零。apply_* 是累加，不清零会叠在旧值上。"""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_state SET
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_state SET
                      warmth = 0, intimacy = 0, trust = 0, attachment = 0,
                      commitment = 0, passion = 0, pending_passion = 0,
                      friction = '{}'::jsonb,
                      last_updated = CURRENT_TIMESTAMP
                    WHERE user_id = %s AND character_id = %s''',
                 (user_id, character_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -313,32 +319,35 @@ def list_candidates(user_id: Optional[str] = None,
     条件：bond_memory 里有过记录 且 rel_state 全空。
     """
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    where = []
-    params = []
-    if user_id:
-        where.append('bm.user_id = %s')
-        params.append(user_id)
-    if character_id:
-        where.append('bm.character_id = %s')
-        params.append(character_id)
-    where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+        where = []
+        params = []
+        if user_id:
+            where.append('bm.user_id = %s')
+            params.append(user_id)
+        if character_id:
+            where.append('bm.character_id = %s')
+            params.append(character_id)
+        where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
 
-    cur.execute(f'''SELECT DISTINCT bm.user_id, bm.character_id
+        cur.execute(f'''SELECT DISTINCT bm.user_id, bm.character_id
                     FROM bond_memory bm
                     {where_sql}
                     ORDER BY bm.user_id, bm.character_id''', params)
-    all_pairs = cur.fetchall()
-    cur.close()
-    conn.close()
+        all_pairs = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    # 过滤只保留 rel_state 空的
-    candidates = []
-    for uid, cid in all_pairs:
-        if is_state_empty(uid, cid):
-            candidates.append((uid, cid))
-    return candidates
+        # 过滤只保留 rel_state 空的
+        candidates = []
+        for uid, cid in all_pairs:
+            if is_state_empty(uid, cid):
+                candidates.append((uid, cid))
+        return candidates
+    finally:
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════

@@ -172,7 +172,7 @@ def _call_anthropic(model, messages, system, max_tokens, temperature):
     api_key = _clean('ANTHROPIC_KEY')
     if not api_key:
         raise RuntimeError('ANTHROPIC_KEY 未配置,无法调用 Claude')
-    client = anthropic.Anthropic(api_key=api_key)
+    client = anthropic.Anthropic(api_key=api_key, timeout=60)
     kwargs = {
         'model': model,
         'max_tokens': max_tokens,
@@ -225,11 +225,11 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
         'Content-Type': 'application/json',
     }
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=90)
+        resp = requests.post(url, headers=headers, json=payload, timeout=60)
         if (resp.status_code == 400 and payload.get('thinking')
                 and 'thinking' in (resp.text or '').lower()):
             payload.pop('thinking', None)
-            resp = requests.post(url, headers=headers, json=payload, timeout=90)
+            resp = requests.post(url, headers=headers, json=payload, timeout=60)
     except requests.RequestException as e:
         raise RuntimeError(f'DeepSeek 网络异常: {e}')
 

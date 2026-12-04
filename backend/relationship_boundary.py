@@ -34,22 +34,25 @@ SEVERITY_MULTIPLIER = {
 
 def _get_boundary_record(user_id, character_id, topic_id) -> Optional[Dict]:
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''SELECT hit_count, known_by_user, last_severity,
+    try:
+        cur = conn.cursor()
+        cur.execute('''SELECT hit_count, known_by_user, last_severity,
                           last_intentional, last_hit_at, first_hit_at
                    FROM rel_boundary_hits
                    WHERE user_id = %s AND character_id = %s AND topic_id = %s''',
                 (user_id, character_id, topic_id))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    if not row:
-        return None
-    return {
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        if not row:
+            return None
+        return {
         'hit_count': row[0], 'known_by_user': row[1],
         'last_severity': row[2], 'last_intentional': row[3],
         'last_hit_at': row[4], 'first_hit_at': row[5],
     }
+    finally:
+        conn.close()
 
 
 def _upsert_boundary_record(
@@ -57,8 +60,9 @@ def _upsert_boundary_record(
     known_by_user: bool, severity: str, intentional: str,
 ):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_boundary_hits
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_boundary_hits
                    (user_id, character_id, topic_id,
                     hit_count, known_by_user, last_severity, last_intentional)
                    VALUES (%s, %s, %s, 1, %s, %s, %s)
@@ -71,9 +75,11 @@ def _upsert_boundary_record(
                        last_hit_at = CURRENT_TIMESTAMP''',
                 (user_id, character_id, topic_id,
                  known_by_user, severity, intentional))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
 
 
 def handle_boundary_hit(
@@ -160,22 +166,25 @@ def mark_boundary_known(user_id, character_id, topic_id: str,
     - 同时在 rel_declared_stance 里写一条 stance，作为未来判 known=yes 的证据来源
     """
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''UPDATE rel_boundary_hits
+    try:
+        cur = conn.cursor()
+        cur.execute('''UPDATE rel_boundary_hits
                    SET known_by_user = TRUE
                    WHERE user_id = %s AND character_id = %s AND topic_id = %s''',
                 (user_id, character_id, topic_id))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    if stance_content:
-        declare_stance(
+        if stance_content:
+            declare_stance(
             user_id, character_id,
             stance_type='boundary_stated',
             content=stance_content,
             source_event_ref=f'boundary/{topic_id}',
         )
+    finally:
+        conn.close()
 
 
 def handle_boundary_respected(user_id, character_id, topic_id: str,

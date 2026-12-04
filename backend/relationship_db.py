@@ -20,11 +20,12 @@ from db import get_conn
 
 def init_relationship_tables():
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    # ── 1. 主账本 ─────────────────────────────────────────────
-    # 每个 (user_id, character_id) 一行；hypothesis 用 JSONB 直接嵌入
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_state (
+        # ── 1. 主账本 ─────────────────────────────────────────────
+        # 每个 (user_id, character_id) 一行；hypothesis 用 JSONB 直接嵌入
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_state (
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
         warmth REAL DEFAULT 0,
@@ -41,9 +42,9 @@ def init_relationship_tables():
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (user_id, character_id))''')
 
-    # ── 2. Provenance log ─────────────────────────────────────
-    # 每次任何状态变化都记一条，供 debug 和 model integrity check
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_provenance_log (
+        # ── 2. Provenance log ─────────────────────────────────────
+        # 每次任何状态变化都记一条，供 debug 和 model integrity check
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_provenance_log (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
@@ -57,12 +58,12 @@ def init_relationship_tables():
         evidence_refs JSONB DEFAULT '[]'::jsonb,
         note TEXT,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_prov_user_char
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_prov_user_char
                    ON rel_provenance_log (user_id, character_id, timestamp DESC)''')
 
-    # ── 3. Declared Stance（已确认表态清单）─────────────────
-    # 生成层的硬约束，只能被走完完整流程的负面事件正式废除
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_declared_stance (
+        # ── 3. Declared Stance（已确认表态清单）─────────────────
+        # 生成层的硬约束，只能被走完完整流程的负面事件正式废除
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_declared_stance (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
@@ -73,12 +74,12 @@ def init_relationship_tables():
         declared_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         revoked_at TIMESTAMP,
         revoke_reason TEXT)''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_stance_user_char
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_stance_user_char
                    ON rel_declared_stance (user_id, character_id, status)''')
 
-    # ── 4. Boundary Hits（雷区触碰历史）────────────────────
-    # 记录每个 (角色, 用户, 话题) 被踩过几次、上次啥时候、是否已明确表态过
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_boundary_hits (
+        # ── 4. Boundary Hits（雷区触碰历史）────────────────────
+        # 记录每个 (角色, 用户, 话题) 被踩过几次、上次啥时候、是否已明确表态过
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_boundary_hits (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
@@ -90,11 +91,11 @@ def init_relationship_tables():
         last_hit_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         first_hit_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, character_id, topic_id))''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_boundary_user_char
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_boundary_user_char
                    ON rel_boundary_hits (user_id, character_id)''')
 
-    # ── 5. Repair Log（修复事件历史）───────────────────────
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_repair_log (
+        # ── 5. Repair Log（修复事件历史）───────────────────────
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_repair_log (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
@@ -108,13 +109,13 @@ def init_relationship_tables():
         trust_delta REAL,
         confidence TEXT,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_repair_user_char
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_repair_user_char
                    ON rel_repair_log (user_id, character_id, timestamp DESC)''')
 
-    # ── 6. Interaction Stats（轻量消息级统计）─────────────
-    # 用于 Tone / Reciprocity / Pursue-Withdraw 的滑动窗口计算
-    # 每条用户消息 + 角色消息各写一行
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_interaction_stats (
+        # ── 6. Interaction Stats（轻量消息级统计）─────────────
+        # 用于 Tone / Reciprocity / Pursue-Withdraw 的滑动窗口计算
+        # 每条用户消息 + 角色消息各写一行
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_interaction_stats (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
@@ -124,24 +125,26 @@ def init_relationship_tables():
         is_initiator BOOLEAN DEFAULT FALSE,
         session_id TEXT,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_interaction_user_char
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_rel_interaction_user_char
                    ON rel_interaction_stats (user_id, character_id, timestamp DESC)''')
 
-    # ── 7. 模型输出的内部角色状态（OFFLINE_CHARACTER_STATES）──
-    cur.execute('''CREATE TABLE IF NOT EXISTS rel_offline_character_state (
+        # ── 7. 模型输出的内部角色状态（OFFLINE_CHARACTER_STATES）──
+        cur.execute('''CREATE TABLE IF NOT EXISTS rel_offline_character_state (
         user_id TEXT NOT NULL,
         character_id TEXT NOT NULL,
         payload JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (user_id, character_id))''')
 
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[init] 感情判断系统 v4 数据表已就绪：'
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[init] 感情判断系统 v4 数据表已就绪：'
           'rel_state / rel_provenance_log / rel_declared_stance / '
           'rel_boundary_hits / rel_repair_log / rel_interaction_stats / '
           'rel_offline_character_state')
+    finally:
+        conn.close()
 
 
 def ensure_state_row(user_id: str, character_id: str, banter_baseline: str = 'reserved'):
@@ -149,11 +152,14 @@ def ensure_state_row(user_id: str, character_id: str, banter_baseline: str = 're
     调用方（engine / reader）在任何读写前先调这个函数，避免"读到空行"分歧。
     """
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_state (user_id, character_id, banter_baseline)
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_state (user_id, character_id, banter_baseline)
                    VALUES (%s, %s, %s)
                    ON CONFLICT (user_id, character_id) DO NOTHING''',
                 (user_id, character_id, banter_baseline))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()

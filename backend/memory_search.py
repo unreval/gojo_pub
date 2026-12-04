@@ -120,19 +120,22 @@ def init_vector_support():
         return False
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        # 普通 TEXT 列存 JSON 数组，任何 PG 都支持
-        cur.execute('ALTER TABLE long_memory ADD COLUMN IF NOT EXISTS embedding_json TEXT')
-        cur.execute('ALTER TABLE bond_memory ADD COLUMN IF NOT EXISTS embedding_json TEXT')
-        conn.commit()
-        cur.close()
-        conn.close()
-        _VECTOR_READY = True
-        engine = 'numpy' if _HAS_NUMPY else '纯Python'
-        print(f'[rag] ✅ 内存向量检索就绪，模型={_embed_model()} 维度={_embed_dim()} '
+        try:
+            cur = conn.cursor()
+            # 普通 TEXT 列存 JSON 数组，任何 PG 都支持
+            cur.execute('ALTER TABLE long_memory ADD COLUMN IF NOT EXISTS embedding_json TEXT')
+            cur.execute('ALTER TABLE bond_memory ADD COLUMN IF NOT EXISTS embedding_json TEXT')
+            conn.commit()
+            cur.close()
+            conn.close()
+            _VECTOR_READY = True
+            engine = 'numpy' if _HAS_NUMPY else '纯Python'
+            print(f'[rag] ✅ 内存向量检索就绪，模型={_embed_model()} 维度={_embed_dim()} '
               f'url={_embed_base()} 引擎={engine}')
-        start_auto_backfill()
-        return True
+            start_auto_backfill()
+            return True
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[rag] ⚠️ 初始化失败（{e}）→ 退回全量注入，功能不受影响')
         _VECTOR_READY = False
@@ -227,26 +230,29 @@ def _load_cache(table):
         t0 = time.time()
         try:
             conn = get_conn()
-            cur = conn.cursor()
-            cur.execute(
+            try:
+                cur = conn.cursor()
+                cur.execute(
                 f'''SELECT id, embedding_json FROM {table}
                     WHERE embedding_json IS NOT NULL
                     ORDER BY id DESC LIMIT %s''', (CACHE_MAX,))
-            rows = cur.fetchall()
-            cur.close()
-            conn.close()
-            store = {}
-            for rid, raw in rows:
-                v = _to_vec(raw)
-                if v is not None:
-                    store[rid] = v
-            _CACHE[table] = store
-            _MATRIX[table] = None
-            _CACHE_LOADED[table] = True
-            mb = len(store) * _embed_dim() * 4 / 1024 / 1024   # float32 = 4 字节
-            capped = ' (已达上限)' if len(rows) >= CACHE_MAX else ''
-            print(f'[rag] 缓存 {table}: {len(store)} 条向量，约 {mb:.1f}MB{capped}，'
+                rows = cur.fetchall()
+                cur.close()
+                conn.close()
+                store = {}
+                for rid, raw in rows:
+                    v = _to_vec(raw)
+                    if v is not None:
+                        store[rid] = v
+                _CACHE[table] = store
+                _MATRIX[table] = None
+                _CACHE_LOADED[table] = True
+                mb = len(store) * _embed_dim() * 4 / 1024 / 1024   # float32 = 4 字节
+                capped = ' (已达上限)' if len(rows) >= CACHE_MAX else ''
+                print(f'[rag] 缓存 {table}: {len(store)} 条向量，约 {mb:.1f}MB{capped}，'
                   f'耗时 {(time.time()-t0)*1000:.0f}ms')
+            finally:
+                conn.close()
         except Exception as e:
             print(f'[rag] 加载 {table} 缓存失败：{e}')
 
@@ -308,16 +314,19 @@ def save_embedding(table: str, row_id: int, content: str):
     try:
         raw = json.dumps(vec)
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(f'UPDATE {table} SET embedding_json = %s WHERE id = %s', (raw, row_id))
-        updated = cur.rowcount
-        conn.commit()
-        cur.close()
-        conn.close()
-        # Never resurrect a deleted row in memory after a zero-row UPDATE.
-        # Reload from committed DB state, including other processes' purges.
-        invalidate_cache(table)
-        return bool(updated)
+        try:
+            cur = conn.cursor()
+            cur.execute(f'UPDATE {table} SET embedding_json = %s WHERE id = %s', (raw, row_id))
+            updated = cur.rowcount
+            conn.commit()
+            cur.close()
+            conn.close()
+            # Never resurrect a deleted row in memory after a zero-row UPDATE.
+            # Reload from committed DB state, including other processes' purges.
+            invalidate_cache(table)
+            return bool(updated)
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[rag] 存 embedding 失败：{e}')
 
@@ -362,27 +371,30 @@ def search_long_memory(user_id, character_id, shared_id, query_text, top_k=8):
         return None
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, content, timestamp, category FROM long_memory
                WHERE user_id = %s AND character_id IN (%s, %s)''',
             (user_id, character_id, shared_id)
         )
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        if not rows:
-            return None
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            if not rows:
+                return None
 
-        by_id = {r[0]: r for r in rows}
-        hits = _top_k_ids('long_memory', qv, list(by_id.keys()), top_k)
-        if not hits:
-            return None
-        out = []
-        for rid, _sim in hits:
-            r = by_id[rid]
-            out.append((r[1], r[2], r[3] or '其他'))
-        return out
+            by_id = {r[0]: r for r in rows}
+            hits = _top_k_ids('long_memory', qv, list(by_id.keys()), top_k)
+            if not hits:
+                return None
+            out = []
+            for rid, _sim in hits:
+                r = by_id[rid]
+                out.append((r[1], r[2], r[3] or '其他'))
+            return out
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[rag] 检索 long_memory 失败，退回全量：{e}')
         return None
@@ -397,23 +409,26 @@ def search_bond_memory(user_id, character_id, kind, query_text, top_k=6):
         return None
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, content, timestamp FROM bond_memory
                WHERE user_id = %s AND character_id = %s AND kind = %s''',
             (user_id, character_id, kind)
         )
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        if not rows:
-            return None
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            if not rows:
+                return None
 
-        by_id = {r[0]: r for r in rows}
-        hits = _top_k_ids('bond_memory', qv, list(by_id.keys()), top_k)
-        if not hits:
-            return None
-        return [by_id[rid] for rid, _sim in hits]
+            by_id = {r[0]: r for r in rows}
+            hits = _top_k_ids('bond_memory', qv, list(by_id.keys()), top_k)
+            if not hits:
+                return None
+            return [by_id[rid] for rid, _sim in hits]
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[rag] 检索 bond_memory 失败，退回全量：{e}')
         return None
@@ -426,31 +441,37 @@ def backfill_embeddings(limit=500):
     done, failed = 0, 0
     for table in ['long_memory', 'bond_memory']:
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             f'SELECT id, content FROM {table} WHERE embedding_json IS NULL LIMIT %s', (limit,))
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        for rid, content in rows:
-            vec = embed(content)
-            if not vec:
-                failed += 1
-                continue
-            try:
-                conn = get_conn()
-                cur = conn.cursor()
-                cur.execute(f'UPDATE {table} SET embedding_json = %s WHERE id = %s',
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            for rid, content in rows:
+                vec = embed(content)
+                if not vec:
+                    failed += 1
+                    continue
+                try:
+                    conn = get_conn()
+                    try:
+                        cur = conn.cursor()
+                        cur.execute(f'UPDATE {table} SET embedding_json = %s WHERE id = %s',
                             (json.dumps(vec), rid))
-                updated = cur.rowcount
-                conn.commit()
-                cur.close()
-                conn.close()
-                invalidate_cache(table)
-                done += int(bool(updated))
-            except Exception as e:
-                print(f'[rag] backfill 写入失败 {table}#{rid}：{e}')
-                failed += 1
+                        updated = cur.rowcount
+                        conn.commit()
+                        cur.close()
+                        conn.close()
+                        invalidate_cache(table)
+                        done += int(bool(updated))
+                    finally:
+                        conn.close()
+                except Exception as e:
+                    print(f'[rag] backfill 写入失败 {table}#{rid}：{e}')
+                    failed += 1
+        finally:
+            conn.close()
 
     remaining = _count_missing()
     print(f'[rag] 补齐 {done} 条（失败 {failed}），剩余未补 {remaining} 条')
@@ -462,12 +483,15 @@ def _count_missing():
     total = 0
     try:
         conn = get_conn()
-        cur = conn.cursor()
-        for table in ['long_memory', 'bond_memory']:
-            cur.execute(f'SELECT COUNT(*) FROM {table} WHERE embedding_json IS NULL')
-            total += cur.fetchone()[0]
-        cur.close()
-        conn.close()
+        try:
+            cur = conn.cursor()
+            for table in ['long_memory', 'bond_memory']:
+                cur.execute(f'SELECT COUNT(*) FROM {table} WHERE embedding_json IS NULL')
+                total += cur.fetchone()[0]
+            cur.close()
+            conn.close()
+        finally:
+            conn.close()
     except Exception:
         return -1
     return total

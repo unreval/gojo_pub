@@ -34,13 +34,13 @@ DEFAULT_USER = 'user_mofpiyd7442ia7'
 # ─────────── 他的日记 ───────────
 
 @router.get('/diary/char/{character_id}')
-async def get_char_diary(character_id: str, user_id: str = DEFAULT_USER):
+def get_char_diary(character_id: str, user_id: str = DEFAULT_USER):
     diaries = db_diary.list_char_diaries(character_id, user_id, limit=50)
     return JSONResponse({'diaries': diaries})
 
 
 @router.post('/diary/char/{diary_id}/comment')
-async def comment_char_diary(diary_id: int, data: dict):
+def comment_char_diary(diary_id: int, data: dict):
     user_id = data.get('user_id', DEFAULT_USER)
     content = (data.get('content') or '').strip()
     if not content:
@@ -52,16 +52,19 @@ async def comment_char_diary(diary_id: int, data: dict):
         from db import get_conn
         from user_memory import save_bond_memory
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute('SELECT character_id FROM char_diary WHERE id = %s', (diary_id,))
-        row = cur.fetchone()
-        cur.close()
-        conn.close()
-        if row:
-            character_id = row[0]
-            snippet = content[:60] + ('…' if len(content) > 60 else '')
-            save_bond_memory(user_id, character_id, 'between',
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT character_id FROM char_diary WHERE id = %s', (diary_id,))
+            row = cur.fetchone()
+            cur.close()
+            conn.close()
+            if row:
+                character_id = row[0]
+                snippet = content[:60] + ('…' if len(content) > 60 else '')
+                save_bond_memory(user_id, character_id, 'between',
                              f'她在我日记下留言:「{snippet}」')
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[diary] 留言→bond 写入失败(不影响主流程):{e}')
 
@@ -71,13 +74,13 @@ async def comment_char_diary(diary_id: int, data: dict):
 # ─────────── 你的日记 ───────────
 
 @router.get('/diary/user')
-async def get_user_diary(user_id: str = DEFAULT_USER):
+def get_user_diary(user_id: str = DEFAULT_USER):
     diaries = db_diary.list_user_diaries(user_id, limit=50)
     return JSONResponse({'diaries': diaries})
 
 
 @router.post('/diary/user')
-async def create_user_diary(data: dict):
+def create_user_diary(data: dict):
     user_id    = data.get('user_id', DEFAULT_USER)
     content    = (data.get('content') or '').strip()
     visibility = data.get('visibility', 'open')
@@ -89,7 +92,7 @@ async def create_user_diary(data: dict):
 
 
 @router.put('/diary/user/{diary_id}')
-async def edit_user_diary(diary_id: int, data: dict):
+def edit_user_diary(diary_id: int, data: dict):
     user_id = data.get('user_id', DEFAULT_USER)
     fields = {}
     for k in ('content', 'visibility', 'password'):
@@ -100,7 +103,7 @@ async def edit_user_diary(diary_id: int, data: dict):
 
 
 @router.post('/diary/user/{diary_id}/password')
-async def set_diary_password(diary_id: int, data: dict):
+def set_diary_password(diary_id: int, data: dict):
     user_id = data.get('user_id', DEFAULT_USER)
     new_pw  = data.get('password', '')   # 空串=取消上锁
     ok = db_diary.change_diary_password(diary_id, user_id, new_pw)
@@ -108,7 +111,7 @@ async def set_diary_password(diary_id: int, data: dict):
 
 
 @router.delete('/diary/user/{diary_id}')
-async def remove_user_diary(diary_id: int, user_id: str = DEFAULT_USER):
+def remove_user_diary(diary_id: int, user_id: str = DEFAULT_USER):
     db_diary.delete_user_diary(diary_id, user_id)
     return JSONResponse({'ok': True})
 
@@ -116,7 +119,7 @@ async def remove_user_diary(diary_id: int, user_id: str = DEFAULT_USER):
 # ─────────── 日记本名字（A+C）───────────
 
 @router.get('/diary/book/{owner}')
-async def get_book(owner: str, user_id: str = DEFAULT_USER):
+def get_book(owner: str, user_id: str = DEFAULT_USER):
     """取日记本名字。owner='user'=你那本；owner=角色id=他那本。"""
     if owner == 'user':
         default = '我的日记'
@@ -127,7 +130,7 @@ async def get_book(owner: str, user_id: str = DEFAULT_USER):
 
 
 @router.put('/diary/book/{owner}')
-async def rename_book(owner: str, data: dict):
+def rename_book(owner: str, data: dict):
     """改名（你手动改；他那本你也能改）。"""
     user_id = data.get('user_id', DEFAULT_USER)
     title = (data.get('title') or '').strip()
@@ -140,7 +143,7 @@ async def rename_book(owner: str, data: dict):
 # ─────────── 补偿 & 调试 ───────────
 
 @router.post('/diary/catch_up')
-async def catch_up(data: dict):
+def catch_up(data: dict):
     user_id      = data.get('user_id', DEFAULT_USER)
     character_id = data.get('character_id', 'gojo')
     result = diary_scheduler.catch_up(user_id, character_id)
@@ -148,7 +151,7 @@ async def catch_up(data: dict):
 
 
 @router.post('/diary/char/{character_id}/write_now')
-async def write_now(character_id: str, data: dict):
+def write_now(character_id: str, data: dict):
     """测试用：立刻让他写一篇。"""
     user_id = data.get('user_id', DEFAULT_USER)
     r = diary_engine.generate_char_diary(character_id, user_id)
@@ -159,7 +162,7 @@ async def write_now(character_id: str, data: dict):
 
 
 @router.post('/diary/peek_now')
-async def peek_now(data: dict):
+def peek_now(data: dict):
     """测试用：立刻让他偷看一次你的日记。"""
     user_id      = data.get('user_id', DEFAULT_USER)
     character_id = data.get('character_id', 'gojo')

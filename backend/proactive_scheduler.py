@@ -206,18 +206,21 @@ def _pick_character_for(user_id):
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT character_id FROM chat_history
                WHERE user_id = %s AND character_id IS NOT NULL
                ORDER BY id DESC LIMIT 1''',
             (user_id,)
         )
-        row = cur.fetchone()
-        cur.close()
-        conn.close()
-        if row and row[0]:
-            return row[0]
+            row = cur.fetchone()
+            cur.close()
+            conn.close()
+            if row and row[0]:
+                return row[0]
+        finally:
+            conn.close()
     except Exception:
         pass
     return DEFAULT_CHARACTER_ID
@@ -229,15 +232,18 @@ def _already_spoke_today(user_id, kind, now):
         from db import get_conn
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             'SELECT COUNT(*) FROM proactive_msg WHERE user_id=%s AND kind=%s AND created_at >= %s',
             (user_id, kind, today_start)
         )
-        n = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        return n > 0
+            n = cur.fetchone()[0]
+            cur.close()
+            conn.close()
+            return n > 0
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[schedule] 查重出错（当作已发，避免刷屏）: {e}')
         return True
@@ -251,14 +257,17 @@ def _collect_schedule_triggers(now):
     try:
         from db import get_conn
         conn = get_conn()
-        cur = conn.cursor()
-        cur.execute(
+        try:
+            cur = conn.cursor()
+            cur.execute(
             '''SELECT id, user_id, title, category, due_date, due_time, completed, repeat_type
                FROM tasks WHERE due_date IS NOT NULL'''
         )
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+        finally:
+            conn.close()
     except Exception as e:
         print(f'[schedule] 读 tasks 出错: {e}')
         return []

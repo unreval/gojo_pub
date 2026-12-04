@@ -14,11 +14,11 @@ from user_memory import (
 )
 
 router = APIRouter()
-claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY)
+claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
 @router.get('/memories')
-async def get_memories(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
+def get_memories(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
     short = get_short_memory(user_id, 20, character_id)
     long_mems = get_long_memory(user_id, character_id)   # 底层已含 shared 桶
     return JSONResponse({
@@ -29,7 +29,7 @@ async def get_memories(user_id: str = 'default', character_id: str = DEFAULT_CHA
 
 
 @router.get('/stats')
-async def get_stats(user_id: str = 'default'):
+def get_stats(user_id: str = 'default'):
     """★ total_days 改成"陪伴的日历天数"（首页显示用）——
     以前返回的是"聊过天的天数"，没说话的日子不算，所以会停住不动。"""
     from user_memory import get_companion_days
@@ -40,62 +40,71 @@ async def get_stats(user_id: str = 'default'):
 
 
 @router.get('/long_memory')
-async def list_long_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
+def list_long_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
     conn = get_conn()
-    cur = conn.cursor()
-    # ★ 把 shared 共享桶一起查出来，不然记忆页看不到新提取的共享记忆
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        # ★ 把 shared 共享桶一起查出来，不然记忆页看不到新提取的共享记忆
+        cur.execute(
         '''SELECT id, content, category, timestamp FROM long_memory
            WHERE user_id = %s AND character_id IN (%s, %s)
            ORDER BY timestamp DESC''',
         (user_id, character_id, SHARED_CHARACTER_ID)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    memories = [{
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        memories = [{
         'id': r[0], 'content': r[1],
         'category': r[2] or '其他',
         'timestamp': str(r[3]) if r[3] else None,
     } for r in rows]
-    return JSONResponse({'memories': memories})
+        return JSONResponse({'memories': memories})
+    finally:
+        conn.close()
 
 
 @router.put('/long_memory/{memory_id}')
-async def update_long_memory(memory_id: int, data: dict):
+def update_long_memory(memory_id: int, data: dict):
     content = (data.get('content') or '').strip()
     category = data.get('category')
     if not content:
         return JSONResponse({'error': '内容不能为空'}, status_code=400)
     conn = get_conn()
-    cur = conn.cursor()
-    if category:
-        cur.execute('UPDATE long_memory SET content = %s, category = %s WHERE id = %s',
+    try:
+        cur = conn.cursor()
+        if category:
+            cur.execute('UPDATE long_memory SET content = %s, category = %s WHERE id = %s',
                     (content, category, memory_id))
-    else:
-        cur.execute('UPDATE long_memory SET content = %s WHERE id = %s',
+        else:
+            cur.execute('UPDATE long_memory SET content = %s WHERE id = %s',
                     (content, memory_id))
-    conn.commit()
-    cur.close()
-    conn.close()
-    notify_memory_changed('long_memory', row_id=memory_id, content=content)
-    return JSONResponse({'ok': True, 'id': memory_id})
+        conn.commit()
+        cur.close()
+        conn.close()
+        notify_memory_changed('long_memory', row_id=memory_id, content=content)
+        return JSONResponse({'ok': True, 'id': memory_id})
+    finally:
+        conn.close()
 
 
 @router.delete('/long_memory/{memory_id}')
-async def delete_long_memory(memory_id: int):
+def delete_long_memory(memory_id: int):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
-    notify_memory_changed('long_memory', deleted=True)
-    return JSONResponse({'ok': True, 'id': memory_id})
+    try:
+        cur = conn.cursor()
+        cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        notify_memory_changed('long_memory', deleted=True)
+        return JSONResponse({'ok': True, 'id': memory_id})
+    finally:
+        conn.close()
 
 
 @router.post('/extract_memory_batch')
-async def extract_memory_batch(data: dict):
+def extract_memory_batch(data: dict):
     user_id = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
     short = get_short_memory(user_id, 100, character_id)
@@ -131,32 +140,33 @@ async def extract_memory_batch(data: dict):
 
 @router.post('/reclassify_memories')
 @character_work
-async def reclassify_memories(data: dict):
+def reclassify_memories(data: dict):
     user_id = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
 
     conn = get_conn()
-    cur = conn.cursor()
-    # ★ shared 桶里的记忆也要能被重新分类
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        # ★ shared 桶里的记忆也要能被重新分类
+        cur.execute(
         '''SELECT id, content FROM long_memory
            WHERE user_id = %s AND character_id IN (%s, %s)
              AND (category IS NULL OR category = '其他' OR category = '')''',
         (user_id, character_id, SHARED_CHARACTER_ID)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
 
-    if not rows:
-        return JSONResponse({'ok': True, 'message': '没有需要重新分类的记忆', 'processed': 0})
+        if not rows:
+            return JSONResponse({'ok': True, 'message': '没有需要重新分类的记忆', 'processed': 0})
 
-    valid_cats = ('喜好','厌恶','身份','状态','经历','关系','其他')
-    updated = 0
+        valid_cats = ('喜好','厌恶','身份','状态','经历','关系','其他')
+        updated = 0
 
-    for mem_id, content in rows:
-        try:
-            _resp, raw = anthropic_create(
+        for mem_id, content in rows:
+            try:
+                _resp, raw = anthropic_create(
                 claude_client,
                 model='claude-haiku-4-5-20251001',
                 max_tokens=30,
@@ -178,29 +188,34 @@ async def reclassify_memories(data: dict):
 只输出分类名，例如：喜好'''
                 }]
             )
-            cat = (raw or '').strip()
-            if cat not in valid_cats:
-                cat = '其他'
-            conn = get_conn()
-            cur = conn.cursor()
-            cur.execute('UPDATE long_memory SET category = %s WHERE id = %s', (cat, mem_id))
-            conn.commit()
-            cur.close()
-            conn.close()
-            updated += 1
-            print(f'[{user_id}] 重分类 #{mem_id} → [{cat}]：{content[:30]}')
-        except Exception as e:
-            print(f'重分类失败 #{mem_id}：{e}')
+                cat = (raw or '').strip()
+                if cat not in valid_cats:
+                    cat = '其他'
+                conn = get_conn()
+                try:
+                    cur = conn.cursor()
+                    cur.execute('UPDATE long_memory SET category = %s WHERE id = %s', (cat, mem_id))
+                    conn.commit()
+                    cur.close()
+                    conn.close()
+                    updated += 1
+                    print(f'[{user_id}] 重分类 #{mem_id} → [{cat}]：{content[:30]}')
+                finally:
+                    conn.close()
+            except Exception as e:
+                print(f'重分类失败 #{mem_id}：{e}')
 
-    return JSONResponse({
+        return JSONResponse({
         'ok': True,
         'message': f'已重新分类 {updated} 条记忆',
         'processed': updated, 'total': len(rows),
     })
+    finally:
+        conn.close()
 
 
 @router.get('/bond_memory')
-async def list_bond_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID,
+def list_bond_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID,
                            kind: str = ''):
     """★ 查看某角色的羁绊记忆。kind 传 between / told，不传返回全部。"""
     rows = get_bond_memories(user_id, character_id, kind=kind or None, limit=100)
@@ -211,39 +226,45 @@ async def list_bond_memory(user_id: str = 'default', character_id: str = DEFAULT
 
 
 @router.put('/bond_memory/{memory_id}')
-async def edit_bond_memory(memory_id: int, data: dict):
+def edit_bond_memory(memory_id: int, data: dict):
     """★ 修改一条羁绊记忆（记忆页编辑用）。"""
     content = (data.get('content') or '').strip()
     if not content:
         return JSONResponse({'error': '内容不能为空'}, status_code=400)
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('UPDATE bond_memory SET content = %s WHERE id = %s', (content, memory_id))
-    updated = cur.rowcount
-    conn.commit()
-    cur.close()
-    conn.close()
-    if not updated:
-        return JSONResponse({'error': 'not found'}, status_code=404)
-    notify_memory_changed('bond_memory', row_id=memory_id, content=content)
-    return JSONResponse({'ok': True, 'id': memory_id})
+    try:
+        cur = conn.cursor()
+        cur.execute('UPDATE bond_memory SET content = %s WHERE id = %s', (content, memory_id))
+        updated = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        if not updated:
+            return JSONResponse({'error': 'not found'}, status_code=404)
+        notify_memory_changed('bond_memory', row_id=memory_id, content=content)
+        return JSONResponse({'ok': True, 'id': memory_id})
+    finally:
+        conn.close()
 
 
 @router.delete('/bond_memory/{memory_id}')
-async def remove_bond_memory(memory_id: int):
+def remove_bond_memory(memory_id: int):
     """★ 删除一条羁绊记忆（想让角色忘掉某个剧透/约定时用）。"""
     delete_bond_memory(memory_id)
     return JSONResponse({'ok': True, 'id': memory_id})
 
 
 @router.get('/debug/users')
-async def debug_users():
+def debug_users():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('SELECT user_id, character_id, COUNT(*) FROM long_memory GROUP BY user_id, character_id')
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return JSONResponse({
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT user_id, character_id, COUNT(*) FROM long_memory GROUP BY user_id, character_id')
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return JSONResponse({
         'users': [{'user_id': r[0], 'character_id': r[1], 'count': r[2]} for r in rows]
     })
+    finally:
+        conn.close()

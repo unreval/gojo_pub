@@ -29,19 +29,22 @@ DEFAULT_LEN   = 5    # 默认经期长度（天）
 
 def init_period_table():
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''CREATE TABLE IF NOT EXISTS period_records (
+    try:
+        cur = conn.cursor()
+        cur.execute('''CREATE TABLE IF NOT EXISTS period_records (
         id SERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
         start_date DATE NOT NULL,
         end_date DATE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    cur.execute('''CREATE INDEX IF NOT EXISTS idx_period_uid
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_period_uid
                    ON period_records (user_id, start_date DESC)''')
-    conn.commit()
-    cur.close()
-    conn.close()
-    print('[init] 生理期记录表已就绪：period_records')
+        conn.commit()
+        cur.close()
+        conn.close()
+        print('[init] 生理期记录表已就绪：period_records')
+    finally:
+        conn.close()
 
 
 def _today() -> date:
@@ -50,16 +53,19 @@ def _today() -> date:
 
 def _get_records(user_id, limit=12):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
+    try:
+        cur = conn.cursor()
+        cur.execute(
         '''SELECT id, start_date, end_date FROM period_records
            WHERE user_id = %s ORDER BY start_date DESC LIMIT %s''',
         (user_id, limit)
     )
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return rows  # 新→旧
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return rows  # 新→旧
+    finally:
+        conn.close()
 
 
 def _compute(user_id):
@@ -157,7 +163,7 @@ def get_period_context(user_id) -> str:
 # ────────── 端点 ──────────
 
 @router.post('/period/record')
-async def add_record(data: dict):
+def add_record(data: dict):
     user_id = data.get('user_id', 'default')
     start_s = (data.get('start_date') or '').strip()
     end_s   = (data.get('end_date') or '').strip()
@@ -170,27 +176,30 @@ async def add_record(data: dict):
         return JSONResponse({'error': '日期格式要 YYYY-MM-DD'}, status_code=400)
 
     conn = get_conn()
-    cur = conn.cursor()
-    # 同一开始日只留一条（重复提交视为更新结束日）
-    cur.execute('SELECT id FROM period_records WHERE user_id = %s AND start_date = %s',
+    try:
+        cur = conn.cursor()
+        # 同一开始日只留一条（重复提交视为更新结束日）
+        cur.execute('SELECT id FROM period_records WHERE user_id = %s AND start_date = %s',
                 (user_id, start_d))
-    row = cur.fetchone()
-    if row:
-        cur.execute('UPDATE period_records SET end_date = %s WHERE id = %s', (end_d, row[0]))
-        rid = row[0]
-    else:
-        cur.execute(
+        row = cur.fetchone()
+        if row:
+            cur.execute('UPDATE period_records SET end_date = %s WHERE id = %s', (end_d, row[0]))
+            rid = row[0]
+        else:
+            cur.execute(
             'INSERT INTO period_records (user_id, start_date, end_date) VALUES (%s, %s, %s) RETURNING id',
             (user_id, start_d, end_d))
-        rid = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    return JSONResponse({'ok': True, 'id': rid})
+            rid = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        conn.close()
+        return JSONResponse({'ok': True, 'id': rid})
+    finally:
+        conn.close()
 
 
 @router.get('/period/records')
-async def list_records(user_id: str = 'default'):
+def list_records(user_id: str = 'default'):
     rows = _get_records(user_id, limit=24)
     return JSONResponse({'records': [{
         'id': r[0], 'start_date': str(r[1]),
@@ -199,18 +208,21 @@ async def list_records(user_id: str = 'default'):
 
 
 @router.delete('/period/record/{record_id}')
-async def delete_record(record_id: int):
+def delete_record(record_id: int):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM period_records WHERE id = %s', (record_id,))
-    conn.commit()
-    cur.close()
-    conn.close()
-    return JSONResponse({'ok': True})
+    try:
+        cur = conn.cursor()
+        cur.execute('DELETE FROM period_records WHERE id = %s', (record_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        return JSONResponse({'ok': True})
+    finally:
+        conn.close()
 
 
 @router.get('/period/status')
-async def period_status(user_id: str = 'default'):
+def period_status(user_id: str = 'default'):
     info = _compute(user_id)
     if not info:
         return JSONResponse({'has_data': False,

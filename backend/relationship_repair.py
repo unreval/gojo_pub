@@ -99,8 +99,9 @@ def handle_repair_attempt(
 
     # 写 repair_log
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute('''INSERT INTO rel_repair_log
+    try:
+        cur = conn.cursor()
+        cur.execute('''INSERT INTO rel_repair_log
                    (user_id, character_id, conflict_ref,
                     acknowledgment, responsibility, corrective_action,
                     quality_score, quality_tier,
@@ -110,13 +111,15 @@ def handle_repair_attempt(
                  acknowledgment, responsibility, corrective_action,
                  score, tier,
                  f_reduce_ratio, trust_bonus, confidence))
-    conn.commit()
-    cur.close()
-    conn.close()
+        conn.commit()
+        cur.close()
+        conn.close()
 
-    return {
+        return {
         'quality_score': score,
         'quality_tier': tier,
         'f_reduce_ratio': f_reduce_ratio,
         'trust_delta': trust_bonus,
     }
+    finally:
+        conn.close()
