@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import json
+import threading
 import time
 
 
@@ -66,3 +67,28 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
     for response in responses:
         assert response.status_code == 200, response.text
         assert '固定文本' in response.text
+
+
+def test_init_all_from_two_threads(database):
+    from gojo_server import init_all
+
+    errors = []
+    start = threading.Barrier(2)
+
+    def run():
+        try:
+            start.wait(timeout=30)
+            init_all()
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=run, name='init-all-a'),
+        threading.Thread(target=run, name='init-all-b'),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(120)
+    assert not any(thread.is_alive() for thread in threads)
+    assert errors == []

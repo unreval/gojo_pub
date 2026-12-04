@@ -1,4 +1,5 @@
 """连接池：数量、每次取出都重设会话变量、事务中途归还不把脏状态留给下一次。"""
+import pytest
 import psycopg2.extensions as pg_ext
 
 
@@ -74,3 +75,11 @@ def test_close_during_transaction_resets_next_connection(database):
             assert second.info.transaction_status != pg_ext.TRANSACTION_STATUS_INERROR
         finally:
             second.close()
+
+
+def test_cursor_after_close_raises(database):
+    from db import get_conn
+    conn = get_conn()
+    conn.close()
+    with pytest.raises(RuntimeError, match='connection already returned to pool'):
+        conn.cursor()

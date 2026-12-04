@@ -67,6 +67,8 @@ class PooledConnection:
         self._returned = False
 
     def __getattr__(self, name):
+        if self._returned:
+            raise RuntimeError('connection already returned to pool')
         return getattr(self._conn, name)
 
     def __enter__(self):

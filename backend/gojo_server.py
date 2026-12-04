@@ -50,36 +50,52 @@ app.add_middleware(
 
 
 def init_all():
-    """建表、迁移、种子数据。web 和 worker 都调用这一份。"""
-    from character_deletion import init_deletion_metadata, init_deletion_guards
-    from memory_jobs import init_memory_jobs_table
-    init_deletion_metadata()
-    init_db()
-    init_diary_tables()
-    init_promise_table()
-    init_schedule_table()          # ★ 角色日程表（"已读不回"依赖）
-    init_proactive_table()
-    init_push_table()
-    init_period_table()
-    init_course_tables()
-    init_relationship_tables()
-    init_memory_jobs_table()
-    migrate_two_level()
-    init_deletion_guards()
-    seed_all_characters()
+    """建表、迁移、种子数据。web 和 worker 都调用这一份。
 
-    # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
+    会话级咨询锁让 app 和 worker 同时启动时串行建表，避免抢着 seed。
+    """
+    from db import get_conn
+    lock_conn = get_conn()
     try:
-        migrate_two_level()
-    except Exception as e:
-        print(f'[startup] 两级召回迁移跳过：{e}')
+        lock_cur = lock_conn.cursor()
+        lock_cur.execute('SELECT pg_advisory_lock(7412001)')
+        lock_cur.close()
+        try:
+            from character_deletion import init_deletion_metadata, init_deletion_guards
+            from memory_jobs import init_memory_jobs_table
+            init_deletion_metadata()
+            init_db()
+            init_diary_tables()
+            init_promise_table()
+            init_schedule_table()          # ★ 角色日程表（"已读不回"依赖）
+            init_proactive_table()
+            init_push_table()
+            init_period_table()
+            init_course_tables()
+            init_relationship_tables()
+            init_memory_jobs_table()
+            migrate_two_level()
+            init_deletion_guards()
+            seed_all_characters()
 
-    # RAG（可选，没配就自动退回关键词检索）
-    try:
-        import memory_search
-        memory_search.init_vector_support()
-    except Exception as e:
-        print(f'[startup] RAG 初始化跳过：{e}')
+            # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
+            try:
+                migrate_two_level()
+            except Exception as e:
+                print(f'[startup] 两级召回迁移跳过：{e}')
+
+            # RAG（可选，没配就自动退回关键词检索）
+            try:
+                import memory_search
+                memory_search.init_vector_support()
+            except Exception as e:
+                print(f'[startup] RAG 初始化跳过：{e}')
+        finally:
+            lock_cur = lock_conn.cursor()
+            lock_cur.execute('SELECT pg_advisory_unlock(7412001)')
+            lock_cur.close()
+    finally:
+        lock_conn.close()
 
 
 def start_background_jobs():
