@@ -16,12 +16,13 @@
 经期长度取历史平均（没记结束日就按默认 5 天）。
 """
 from datetime import datetime, date, timedelta
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user
 from config import CN_TZ
 from db import get_conn
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 DEFAULT_CYCLE = 28   # 没有足够历史时的默认周期
 DEFAULT_LEN   = 5    # 默认经期长度（天）
@@ -163,8 +164,8 @@ def get_period_context(user_id) -> str:
 # ────────── 端点 ──────────
 
 @router.post('/period/record')
-def add_record(data: dict):
-    user_id = data.get('user_id', 'default')
+def add_record(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
     start_s = (data.get('start_date') or '').strip()
     end_s   = (data.get('end_date') or '').strip()
     if not start_s:
@@ -199,7 +200,8 @@ def add_record(data: dict):
 
 
 @router.get('/period/records')
-def list_records(user_id: str = 'default'):
+def list_records(user: dict = Depends(current_user)):
+    user_id = user['id']
     rows = _get_records(user_id, limit=24)
     return JSONResponse({'records': [{
         'id': r[0], 'start_date': str(r[1]),
@@ -208,21 +210,28 @@ def list_records(user_id: str = 'default'):
 
 
 @router.delete('/period/record/{record_id}')
-def delete_record(record_id: int):
+def delete_record(record_id: int, user: dict = Depends(current_user)):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM period_records WHERE id = %s', (record_id,))
+        cur.execute(
+            'DELETE FROM period_records WHERE id = %s AND user_id = %s',
+            (record_id, user['id']),
+        )
+        deleted = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        if not deleted:
+            return JSONResponse({'error': 'not found'}, status_code=404)
         return JSONResponse({'ok': True})
     finally:
         conn.close()
 
 
 @router.get('/period/status')
-def period_status(user_id: str = 'default'):
+def period_status(user: dict = Depends(current_user)):
+    user_id = user['id']
     info = _compute(user_id)
     if not info:
         return JSONResponse({'has_data': False,

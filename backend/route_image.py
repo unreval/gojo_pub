@@ -17,8 +17,10 @@ import os
 import anthropic
 import config
 from character_lifecycle import character_work
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user
+from access import require_character_chat
 
 from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
@@ -39,7 +41,7 @@ from tasks import (
 )
 from task_dedup import find_similar_task   # ★ 模糊去重：同时段+意思相近就算同一件事
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 
 def _get_claude_client():
@@ -109,7 +111,7 @@ def _extract_pending_tx(result: dict, user_id: str):
 
 @router.post('/chat/image')
 @character_work
-def chat_image(data: dict):
+def chat_image(data: dict, user: dict = Depends(current_user)):
     """
     接收图片（base64）+ 可选文字（caption），让 Claude Vision 识别后回复。
     请求体：
@@ -121,8 +123,11 @@ def chat_image(data: dict):
       "text": "看这个！"              // 可选 caption
     }
     """
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id      = user['id']
+    character_id = (data.get('character_id') or '').strip()
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
     image_b64    = data.get('image_base64', '')
     media_type   = data.get('media_type', 'image/jpeg')
     user_text    = (data.get('text') or '').strip()

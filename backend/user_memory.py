@@ -297,15 +297,18 @@ def _get_memories_with_id(user_id, character_id=DEFAULT_CHARACTER_ID):
         conn.close()
 
 
-def delete_long_memory(memory_id):
+def delete_long_memory(memory_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
+        cur.execute('DELETE FROM long_memory WHERE id = %s AND user_id = %s', (memory_id, user_id))
+        n = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
-        notify_memory_changed('long_memory', deleted=True)
+        if n:
+            notify_memory_changed('long_memory', deleted=True)
+        return n
     finally:
         conn.close()
 
@@ -554,15 +557,18 @@ def get_bond_memories(user_id, character_id, kind=None, limit=30):
         conn.close()
 
 
-def delete_bond_memory(memory_id):
+def delete_bond_memory(memory_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM bond_memory WHERE id = %s', (memory_id,))
+        cur.execute('DELETE FROM bond_memory WHERE id = %s AND user_id = %s', (memory_id, user_id))
+        n = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
-        notify_memory_changed('bond_memory', deleted=True)
+        if n:
+            notify_memory_changed('bond_memory', deleted=True)
+        return n
     finally:
         conn.close()
 

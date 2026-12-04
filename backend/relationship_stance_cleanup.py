@@ -1,5 +1,7 @@
 """relationship_stance_cleanup.py —— 一次性清理现有 stance 噪音
 
+这是只针对作者账号的一次性脚本，不会进常驻 worker。P1 不改这里的清理逻辑。
+
 用法：
     python3 relationship_stance_cleanup.py --dry-run    # 先看会做什么
     python3 relationship_stance_cleanup.py              # 真正执行

@@ -23,7 +23,10 @@ def execute(query, params=(), *, fetch=False):
 
 
 def seed_char(cid='gojo'):
-    execute('INSERT INTO characters (id,name,core_prompt) VALUES (%s,%s,%s)', (cid,'同名角色','test persona'))
+    execute(
+        'INSERT INTO characters (id,name,core_prompt,owner_id) VALUES (%s,%s,%s,%s)',
+        (cid, '同名角色', 'test persona', 'u-test'),
+    )
 
 
 def purge(cid='gojo', op=None, **kwargs):
@@ -87,7 +90,10 @@ def test_auth_old_routes_and_exact_confirmation(database):
     from fastapi.testclient import TestClient
     from route_character import router
     from route_character_deletion import router as deletion_router
-    app=FastAPI();app.include_router(router);app.include_router(deletion_router);client=TestClient(app)
+    app=FastAPI();app.include_router(router);app.include_router(deletion_router)
+    from auth import current_user
+    app.dependency_overrides[current_user] = lambda: {'id': 'u-test', 'email': 't@example.com', 'role': 'user'}
+    client=TestClient(app)
     seed_char();op=str(uuid.uuid4());body={'operation_id':op,'confirmed_character_id':'gojo','confirm_all_users':True}
     for legacy in ['/characters/gojo','/character/gojo']: assert client.delete(legacy).status_code==409
     assert client.post('/characters/gojo/permanent-deletion',json=body).status_code==403
@@ -375,7 +381,10 @@ def test_missing_admin_configuration_fails_closed(database,monkeypatch):
     from fastapi.testclient import TestClient
     from route_character_deletion import router
     monkeypatch.delenv('CHARACTER_DELETE_ADMIN_KEY')
-    app=FastAPI();app.include_router(router);client=TestClient(app)
+    app=FastAPI();app.include_router(router)
+    from auth import current_user
+    app.dependency_overrides[current_user] = lambda: {'id': 'u-test', 'email': 't@example.com', 'role': 'user'}
+    client=TestClient(app)
     assert client.get('/character-deletion/capabilities').json()['admin_configured'] is False
     assert client.post('/characters/gojo/permanent-deletion',json={'operation_id':str(uuid.uuid4()),'confirmed_character_id':'gojo','confirm_all_users':True}).status_code==503
 
@@ -415,7 +424,10 @@ def test_route_proves_only_known_rollbacks_and_keeps_original_data(database, mon
             raise errors[failure]('injected AFTER business deletes')
         return original(value, *args, **kwargs)
     monkeypatch.setattr(service.json, 'dumps', fail)
-    app = FastAPI(); app.include_router(router); client = TestClient(app, raise_server_exceptions=False)
+    app = FastAPI(); app.include_router(router)
+    from auth import current_user
+    app.dependency_overrides[current_user] = lambda: {'id': 'u-test', 'email': 't@example.com', 'role': 'user'}
+    client = TestClient(app, raise_server_exceptions=False)
     op = str(uuid.uuid4()); headers = {'X-Character-Delete-Key': os.environ['CHARACTER_DELETE_ADMIN_KEY']}
     response = client.post('/characters/gojo/permanent-deletion', headers=headers, json={
         'operation_id': op, 'confirmed_character_id': 'gojo', 'confirm_all_users': True})
@@ -442,7 +454,10 @@ def test_route_actual_lock_timeout_has_correlated_rollback_receipt(database, mon
     seed_char(); writer = get_conn()
     writer.cursor().execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','inflight chat')")
     monkeypatch.setattr(route, 'purge_character', lambda cid, op: purge_character(cid, op, lock_timeout_ms=50))
-    app = FastAPI(); app.include_router(route.router); client = TestClient(app)
+    app = FastAPI(); app.include_router(route.router)
+    from auth import current_user
+    app.dependency_overrides[current_user] = lambda: {'id': 'u-test', 'email': 't@example.com', 'role': 'user'}
+    client = TestClient(app)
     op = str(uuid.uuid4()); headers = {'X-Character-Delete-Key': os.environ['CHARACTER_DELETE_ADMIN_KEY']}
     body = {'operation_id': op, 'confirmed_character_id': 'gojo', 'confirm_all_users': True}
     try:

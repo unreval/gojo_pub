@@ -159,3 +159,32 @@ docker exec gojo-restore-drill psql -U postgres -d postgres -c "SELECT 'characte
 ```bash
 docker rm -f gojo-restore-drill
 ```
+
+## 7. P1 登录、管理员和旧数据
+
+P1-A 和 P1-B 要一起部署。迁移脚本跑完之前不要把 `REGISTRATION_MODE` 开成 `open`，也不要对外发邀请码。现在没有外部用户，唯一的旧客户端是作者自己的手机。
+
+`JWT_SECRET` 和 `AUTH_CODE_PEPPER` 用下面的命令各生成一串，写进 `deploy/.env`。短于 32 字节时，app 和 worker 都会拒绝启动。
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+第一次把作者账号绑成管理员：先把 `REGISTRATION_MODE` 临时改成 `allowlist`，`REGISTRATION_ALLOWLIST` 只写 `ADMIN_EMAIL`，`ADMIN_LEGACY_USER_ID` 写作者的旧 id。用这个邮箱登录一次。`admin_bootstrap` 写入之后，这两个环境变量就不再起作用，再改也不会重新认领。然后把 `REGISTRATION_MODE` 改回 `invite`。`invite` 模式下，还没有邀请码时新用户登不进去，所以不要指望第一次绑定能走邀请码。
+
+`BACKGROUND_JOBS_ENABLED` 默认是 0。确认下面的迁移之后，再手动改成 1。
+
+`'default'` 名下的数据先不要归到任何人。停掉 app 和 worker，做当天备份，再 dry-run。看每张表的行数、最早和最晚时间、内容前 40 字，以及角色 id 和名字。确认是自己的数据之后才 `--apply`。拿不准就 `--discard`：导出 JSON 再删除，不归到任何账号。
+
+```bash
+docker compose --project-directory deploy -f deploy/docker-compose.yml stop app worker
+bash deploy/backup.sh
+docker compose --project-directory deploy -f deploy/docker-compose.yml run --rm --no-deps app python scripts/migrate_default_user.py
+# 核对输出之后，二选一：
+# docker compose ... run --rm --no-deps app python scripts/migrate_default_user.py --apply
+# docker compose ... run --rm --no-deps app python scripts/migrate_default_user.py --discard
+docker compose --project-directory deploy -f deploy/docker-compose.yml up -d app worker
+```
+
+脚本发现还有其他数据库连接、没有当天备份、或管理员还没登录绑定过，都会直接退出。唯一约束冲突会整笔回滚。
+

@@ -1,8 +1,10 @@
 from character_lifecycle import character_work
 """用户记忆相关路由（★ 记忆列表 / 重分类均包含 shared 共享桶）"""
 import anthropic
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user, require_admin
+from access import require_character_chat
 
 from ai_client import anthropic_create
 from config import ANTHROPIC_KEY, DEFAULT_CHARACTER_ID
@@ -13,12 +15,24 @@ from user_memory import (
     get_bond_memories, delete_bond_memory, notify_memory_changed,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
+def _require_cid(user, character_id):
+    character_id = (character_id or '').strip()
+    if not character_id:
+        return None
+    require_character_chat(user, character_id)
+    return character_id
+
+
 @router.get('/memories')
-def get_memories(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
+def get_memories(character_id: str = None, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = _require_cid(user, character_id)
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
     short = get_short_memory(user_id, 20, character_id)
     long_mems = get_long_memory(user_id, character_id)   # 底层已含 shared 桶
     return JSONResponse({
@@ -29,9 +43,10 @@ def get_memories(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER
 
 
 @router.get('/stats')
-def get_stats(user_id: str = 'default'):
+def get_stats(user: dict = Depends(current_user)):
     """★ total_days 改成"陪伴的日历天数"（首页显示用）——
     以前返回的是"聊过天的天数"，没说话的日子不算，所以会停住不动。"""
+    user_id = user['id']
     from user_memory import get_companion_days
     return JSONResponse({
         'total_days': get_companion_days(user_id),   # 首页「悟陪伴你的日子」
@@ -40,7 +55,11 @@ def get_stats(user_id: str = 'default'):
 
 
 @router.get('/long_memory')
-def list_long_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID):
+def list_long_memory(character_id: str = None, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = _require_cid(user, character_id)
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
     conn = get_conn()
     try:
         cur = conn.cursor()
@@ -65,7 +84,7 @@ def list_long_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARA
 
 
 @router.put('/long_memory/{memory_id}')
-def update_long_memory(memory_id: int, data: dict):
+def update_long_memory(memory_id: int, data: dict, user: dict = Depends(current_user)):
     content = (data.get('content') or '').strip()
     category = data.get('category')
     if not content:
@@ -74,14 +93,21 @@ def update_long_memory(memory_id: int, data: dict):
     try:
         cur = conn.cursor()
         if category:
-            cur.execute('UPDATE long_memory SET content = %s, category = %s WHERE id = %s',
-                    (content, category, memory_id))
+            cur.execute(
+                'UPDATE long_memory SET content = %s, category = %s WHERE id = %s AND user_id = %s',
+                (content, category, memory_id, user['id']),
+            )
         else:
-            cur.execute('UPDATE long_memory SET content = %s WHERE id = %s',
-                    (content, memory_id))
+            cur.execute(
+                'UPDATE long_memory SET content = %s WHERE id = %s AND user_id = %s',
+                (content, memory_id, user['id']),
+            )
+        updated = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        if not updated:
+            return JSONResponse({'error': 'not found'}, status_code=404)
         notify_memory_changed('long_memory', row_id=memory_id, content=content)
         return JSONResponse({'ok': True, 'id': memory_id})
     finally:
@@ -89,14 +115,17 @@ def update_long_memory(memory_id: int, data: dict):
 
 
 @router.delete('/long_memory/{memory_id}')
-def delete_long_memory(memory_id: int):
+def delete_long_memory(memory_id: int, user: dict = Depends(current_user)):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM long_memory WHERE id = %s', (memory_id,))
+        cur.execute('DELETE FROM long_memory WHERE id = %s AND user_id = %s', (memory_id, user['id']))
+        deleted = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        if not deleted:
+            return JSONResponse({'error': 'not found'}, status_code=404)
         notify_memory_changed('long_memory', deleted=True)
         return JSONResponse({'ok': True, 'id': memory_id})
     finally:
@@ -104,9 +133,11 @@ def delete_long_memory(memory_id: int):
 
 
 @router.post('/extract_memory_batch')
-def extract_memory_batch(data: dict):
-    user_id = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+def extract_memory_batch(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = _require_cid(user, data.get('character_id'))
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
     short = get_short_memory(user_id, 100, character_id)
 
     pairs = []
@@ -140,9 +171,11 @@ def extract_memory_batch(data: dict):
 
 @router.post('/reclassify_memories')
 @character_work
-def reclassify_memories(data: dict):
-    user_id = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+def reclassify_memories(data: dict, user: dict = Depends(current_user)):
+    user_id = user['id']
+    character_id = _require_cid(user, data.get('character_id'))
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
 
     conn = get_conn()
     try:
@@ -194,7 +227,10 @@ def reclassify_memories(data: dict):
                 conn = get_conn()
                 try:
                     cur = conn.cursor()
-                    cur.execute('UPDATE long_memory SET category = %s WHERE id = %s', (cat, mem_id))
+                    cur.execute(
+                        'UPDATE long_memory SET category = %s WHERE id = %s AND user_id = %s',
+                        (cat, mem_id, user_id),
+                    )
                     conn.commit()
                     cur.close()
                     conn.close()
@@ -215,9 +251,13 @@ def reclassify_memories(data: dict):
 
 
 @router.get('/bond_memory')
-def list_bond_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARACTER_ID,
-                           kind: str = ''):
+def list_bond_memory(character_id: str = None,
+                           kind: str = '', user: dict = Depends(current_user)):
     """★ 查看某角色的羁绊记忆。kind 传 between / told，不传返回全部。"""
+    user_id = user['id']
+    character_id = _require_cid(user, character_id)
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
     rows = get_bond_memories(user_id, character_id, kind=kind or None, limit=100)
     return JSONResponse({'memories': [{
         'id': r[0], 'content': r[1],
@@ -226,7 +266,7 @@ def list_bond_memory(user_id: str = 'default', character_id: str = DEFAULT_CHARA
 
 
 @router.put('/bond_memory/{memory_id}')
-def edit_bond_memory(memory_id: int, data: dict):
+def edit_bond_memory(memory_id: int, data: dict, user: dict = Depends(current_user)):
     """★ 修改一条羁绊记忆（记忆页编辑用）。"""
     content = (data.get('content') or '').strip()
     if not content:
@@ -234,7 +274,10 @@ def edit_bond_memory(memory_id: int, data: dict):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('UPDATE bond_memory SET content = %s WHERE id = %s', (content, memory_id))
+        cur.execute(
+            'UPDATE bond_memory SET content = %s WHERE id = %s AND user_id = %s',
+            (content, memory_id, user['id']),
+        )
         updated = cur.rowcount
         conn.commit()
         cur.close()
@@ -248,14 +291,16 @@ def edit_bond_memory(memory_id: int, data: dict):
 
 
 @router.delete('/bond_memory/{memory_id}')
-def remove_bond_memory(memory_id: int):
+def remove_bond_memory(memory_id: int, user: dict = Depends(current_user)):
     """★ 删除一条羁绊记忆（想让角色忘掉某个剧透/约定时用）。"""
-    delete_bond_memory(memory_id)
+    if delete_bond_memory(memory_id, user['id']) == 0:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     return JSONResponse({'ok': True, 'id': memory_id})
 
 
 @router.get('/debug/users')
-def debug_users():
+def debug_users(user: dict = Depends(require_admin)):
+    user_id = user['id']
     conn = get_conn()
     try:
         cur = conn.cursor()

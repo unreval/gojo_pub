@@ -48,10 +48,12 @@ def character_work(fn):
         values = bound.arguments
         if 'members' in values:
             return member_ids(values['members'])
-        if 'character_id' in values:
+        if 'character_id' in values and values['character_id']:
             return [values['character_id']]
-        from config import DEFAULT_CHARACTER_ID
-        return [(values.get('data') or {}).get('character_id', DEFAULT_CHARACTER_ID)]
+        data = values.get('data') or {}
+        if isinstance(data, dict) and data.get('character_id'):
+            return [data['character_id']]
+        return []
 
     if inspect.iscoroutinefunction(fn):
         @wraps(fn)
