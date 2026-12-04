@@ -234,6 +234,8 @@ def test_running_group_worker_llm_result_cannot_project_after_delete(database,mo
         return True
     monkeypatch.setattr(user_memory,'extract_and_save_group_memory',fake_extractor)
     payload=json.dumps({'round_transcript':'private','members':[{'id':'gojo','name':'same'},{'id':'other','name':'same'}]})
+    execute("INSERT INTO users (id,email) VALUES ('u1','u1@deletion.test')")
+    monkeypatch.setenv('BACKGROUND_JOBS_ENABLED','1')
     job=execute("INSERT INTO memory_jobs (kind,user_id,extra_json,status) VALUES ('group','u1',%s,'running') RETURNING id",(payload,),fetch=True)[0][0]
     row=(job,'group','u1',None,'secret',None,payload,1)
     with ThreadPoolExecutor() as pool:

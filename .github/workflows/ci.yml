@@ -52,9 +52,11 @@ jobs:
           pytest -q --tb=line > pytest-out.txt 2>&1
           code=$?
           set -e
-          tail -n 40 pytest-out.txt | while IFS= read -r line; do
-            echo "::error title=pytest::${line}"
-          done
+          if [ "$code" != 0 ]; then
+            tail -n 80 pytest-out.txt | while IFS= read -r line; do
+              echo "::error title=pytest::${line}"
+            done
+          fi
           exit $code
 
   compose:
