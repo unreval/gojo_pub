@@ -7,7 +7,9 @@ import time
 
 
 def main():
+    from auth import assert_runtime_config
     from gojo_server import init_all, start_background_jobs
+    assert_runtime_config()
     init_all()
     start_background_jobs()
     print('[worker] 后台任务已启动', flush=True)

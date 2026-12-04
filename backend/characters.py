@@ -12,27 +12,12 @@ from db import get_conn
 
 
 def seed_all_characters():
-    """角色现在都在 App 里创建，不再从代码文件夹预置。
-    这里只保证 DB 里至少有一个默认角色，新用户开箱能用。"""
-    import config
-    conn = get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT (SELECT COUNT(*) FROM characters) + (SELECT COUNT(*) FROM character_tombstones)')
-        if cur.fetchone()[0] == 0:
-            cur.execute(
-            '''INSERT INTO characters (id, name, name_en, voice_id, core_prompt, greeting)
-               VALUES (%s, %s, %s, %s, %s, %s)''',
-            (config.DEFAULT_CHARACTER_ID, 'AI助手', 'Assistant', '',
-             '你是一个AI助手，性格温和、乐于助人。\n说话风格：简洁自然，像朋友聊天。',
-             '你好，今天想聊什么？')
-        )
-            print(f'[seed] 已创建默认角色 {config.DEFAULT_CHARACTER_ID}（可在 App 里编辑或新建更多）')
-        conn.commit()
-        cur.close()
-        conn.close()
-    finally:
-        conn.close()
+    """不再自动创建角色。
+
+    以前会在空库里塞一个没有主人的「AI助手」。新规则下它既不公开也不属于任何用户，
+    谁都看不到。角色全部由用户自己创建。
+    """
+    return
 
 
 # 兼容 gojo_server.py 的旧入口
@@ -59,11 +44,17 @@ def get_character(character_id: str):
         conn.close()
 
 
-def list_characters():
+def list_characters(user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT id, name, name_en, avatar_url, voice_id, greeting FROM characters ORDER BY created_at')
+        cur.execute(
+            '''SELECT id, name, name_en, avatar_url, voice_id, greeting
+               FROM characters
+               WHERE COALESCE(is_public, false) OR owner_id = %s
+               ORDER BY created_at''',
+            (user_id,),
+        )
         rows = cur.fetchall()
         cur.close(); conn.close()
         return [{'id': r[0], 'name': r[1], 'name_en': r[2], 'avatar_url': r[3],

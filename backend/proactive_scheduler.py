@@ -23,7 +23,9 @@ import time
 from character_lifecycle import character_work
 from datetime import datetime, timedelta, date
 
-from config import CN_TZ, DEFAULT_CHARACTER_ID
+from config import CN_TZ
+from access import can_chat
+from bg_budget import claim_bg_run
 from characters import get_character
 from user_memory import get_bond_memories, save_short_memory, get_short_memory
 from character_relations import get_relations_text
@@ -50,6 +52,8 @@ def _speak(character_id, user_id, kind, scene_prompt, now):
 
     返回 msg_id 或 None（角色决定不说话 / 生成失败时返回 None）。
     """
+    if not character_id or not can_chat(user_id, character_id):
+        return None
     char = get_character(character_id)
     if not char:
         print(f'[proactive] 角色 {character_id} 不存在，跳过')
@@ -111,6 +115,9 @@ def _speak(character_id, user_id, kind, scene_prompt, now):
 emotion 选: 平静/自信/调皮/认真/温柔/冷淡'''
 
     try:
+        day = now.date().isoformat()
+        if not claim_bg_run(user_id, 'proactive', f'proactive:{kind}:{day}'):
+            return None
         raw = call_llm(
             system_prompt,
             [{'role': 'user', 'content': user_prompt}],
@@ -202,7 +209,8 @@ def generate_from_promise(promise, now):
 # ══════════════════════════════════════════════
 
 def _pick_character_for(user_id):
-    """这条提醒该由谁来说 —— 优先最近聊过的角色，否则默认角色。"""
+    """优先最近聊过、且当前用户有权限聊天的角色。没有就跳过。"""
+    recent = None
     try:
         from db import get_conn
         conn = get_conn()
@@ -218,12 +226,21 @@ def _pick_character_for(user_id):
             cur.close()
             conn.close()
             if row and row[0]:
-                return row[0]
+                recent = row[0]
         finally:
             conn.close()
     except Exception:
+        recent = None
+    if recent and can_chat(user_id, recent):
+        return recent
+    try:
+        from characters import list_characters
+        chars = list_characters(user_id)
+        if chars:
+            return chars[0]['id']
+    except Exception:
         pass
-    return DEFAULT_CHARACTER_ID
+    return None
 
 
 def _already_spoke_today(user_id, kind, now):
@@ -357,6 +374,8 @@ def _tick_schedule(now):
             if _already_spoke_today(user_id, kind_tag, now):
                 continue
             character_id = _pick_character_for(user_id)
+            if not character_id:
+                continue
             _speak(character_id, user_id, kind_tag, scene, now)
         except Exception as e:
             print(f'[schedule] 处理 {kind_tag} 出错: {e}')

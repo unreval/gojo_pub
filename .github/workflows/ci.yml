@@ -38,7 +38,25 @@ jobs:
           # 且要求主机是 127.0.0.1、库名是 postgres。fork 那条删除测试在 ubuntu 上会一起跑。
           DATABASE_URL: postgresql://gojo@127.0.0.1:5432/gojo
           TEST_POSTGRES_ADMIN_DSN: postgresql://gojo@127.0.0.1:5432/postgres
-        run: pytest -q
+        run: |
+          python -c "import secrets; open('ci-secrets.env','w').write('JWT_SECRET='+secrets.token_hex(32)+'\nAUTH_CODE_PEPPER='+secrets.token_hex(32)+'\n')"
+          set -a
+          . ./ci-secrets.env
+          set +a
+          rm -f ci-secrets.env
+          export AUTH_DEV_LOG_CODE=1
+          export REGISTRATION_MODE=open
+          export BACKGROUND_JOBS_ENABLED=0
+          export RUN_BACKGROUND_JOBS=0
+          set +e
+          pytest -q --tb=line > pytest-out.txt 2>&1
+          code=$?
+          set -e
+          if [ "$code" != 0 ]; then
+            python -c 'import pathlib; text=pathlib.Path("pytest-out.txt").read_text(errors="replace"); keep=[ln.strip() for ln in text.splitlines() if ln.startswith(("FAILED ","ERROR ","E ")) or "Error" in ln or "SystemExit" in ln]; pathlib.Path("pytest-fail.txt").write_text(" || ".join(keep[:25])[:3500])'
+            echo "::error title=pytest::$(tr '\n' ' ' < pytest-fail.txt)"
+          fi
+          exit $code
 
   compose:
     name: compose
@@ -49,12 +67,11 @@ jobs:
 
       - name: 生成 deploy/.env
         run: |
-          python3 - <<'PY'
+          python3 -c 'import textwrap; exec(textwrap.dedent("""
           import secrets
           from pathlib import Path
           src = Path("deploy/.env.example")
           text = src.read_text(encoding="utf-8")
-          # 密码只在这次运行里生成，不写进仓库。LLM 相关 key 强制留空。
           password = secrets.token_hex(16)
           database_url = "postgresql://gojo:" + password + "@db:5432/gojo"
           repl = {
@@ -66,6 +83,11 @@ jobs:
               "FISH_KEY": "",
               "GROQ_KEY": "",
               "EMBED_API_KEY": "",
+              "JWT_SECRET": secrets.token_hex(32),
+              "AUTH_CODE_PEPPER": secrets.token_hex(32),
+              "AUTH_DEV_LOG_CODE": "0",
+              "REGISTRATION_MODE": "invite",
+              "BACKGROUND_JOBS_ENABLED": "0",
           }
           lines = []
           seen = set()
@@ -83,8 +105,8 @@ jobs:
           for key, value in repl.items():
               if key not in seen:
                   lines.append(f"{key}={value}")
-          Path("deploy/.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
-          PY
+          Path("deploy/.env").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+          """))'
 
       - name: 启动 Compose
         run: |

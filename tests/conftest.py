@@ -4,8 +4,16 @@ Never reads production DATABASE_URL, never imports the server or starts workers.
 import importlib
 import os
 from pathlib import Path
+import secrets as _secrets
 import sys
 import uuid
+
+os.environ.setdefault('JWT_SECRET', _secrets.token_hex(32))
+os.environ.setdefault('AUTH_CODE_PEPPER', _secrets.token_hex(32))
+os.environ.setdefault('AUTH_DEV_LOG_CODE', '1')
+os.environ.setdefault('REGISTRATION_MODE', 'open')
+os.environ.setdefault('BACKGROUND_JOBS_ENABLED', '0')
+os.environ.setdefault('RUN_BACKGROUND_JOBS', '0')
 
 import psycopg2
 from psycopg2 import sql
@@ -23,8 +31,10 @@ def initialize():
         ('db_promise','init_promise_table'), ('db_schedule','init_schedule_table'),
         ('proactive_msg','init_proactive_table'), ('push_notify','init_push_table'),
         ('route_period','init_period_table'), ('db_course','init_course_tables'),
-        ('relationship_db','init_relationship_tables'), ('memory_jobs','init_memory_jobs_table'),
+        ('relationship_db','init_relationship_tables'),         ('memory_jobs','init_memory_jobs_table'),
         ('migrate_two_level_recall','migrate_two_level'),
+        ('auth_db','init_auth_tables'),
+        ('bg_budget','init_bg_tables'),
     ]:
         getattr(importlib.import_module(module), fn)()
     from db import get_conn

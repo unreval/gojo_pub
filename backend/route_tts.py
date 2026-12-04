@@ -8,26 +8,31 @@
 /rag/status  ：看向量检索有没有启用
 /rag/backfill：启用 RAG 后，把历史记忆补上向量（一次性，可重复调）
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from auth import current_user, require_admin
+from access import require_character_chat
 
 import config
 from characters import get_character
 from tts import tts_to_b64
 import memory_search
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 
 @router.post('/tts/resynth')
-def resynth(data: dict):
+def resynth(data: dict, user: dict = Depends(current_user)):
     """请求体：{ text: 日语原文, character_id: 'gojo', emotion: '平静'(可选) }"""
     text = (data.get('text') or '').strip()
-    character_id = data.get('character_id') or ''
+    character_id = (data.get('character_id') or '').strip()
     emotion = data.get('emotion') or '平静'
 
     if not text:
         return JSONResponse({'error': 'no text'}, status_code=400)
+    if not character_id:
+        return JSONResponse({'error': 'character_id required'}, status_code=400)
+    require_character_chat(user, character_id)
 
     char = get_character(character_id)
     if not char:
@@ -56,7 +61,7 @@ def resynth(data: dict):
 
 
 @router.get('/rag/status')
-def rag_status():
+def rag_status(user: dict = Depends(current_user)):
     return JSONResponse({
         'use_rag': memory_search._use_rag(),
         'vector_ready': memory_search.is_vector_ready(),
@@ -68,6 +73,6 @@ def rag_status():
 
 
 @router.post('/rag/backfill')
-def rag_backfill(data: dict = None):
+def rag_backfill(data: dict = None, user: dict = Depends(require_admin)):
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

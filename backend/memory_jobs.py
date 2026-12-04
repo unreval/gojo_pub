@@ -7,11 +7,14 @@
 import json
 import threading
 import time
+from datetime import datetime, timedelta
 
+from config import CN_TZ
 from db import get_conn
 
 MAX_ATTEMPTS = 3
 _WAKE = threading.Event()
+_STOP = threading.Event()
 _THREAD = None
 _LOCK = threading.Lock()
 
@@ -31,9 +34,11 @@ def init_memory_jobs_table():
         status TEXT NOT NULL DEFAULT 'pending',
         attempts INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,
+        available_at TIMESTAMPTZ,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
+        cur.execute('ALTER TABLE memory_jobs ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ')
         cur.execute('''CREATE INDEX IF NOT EXISTS idx_memory_jobs_status
                    ON memory_jobs (status, id)''')
         cur.execute('''UPDATE memory_jobs
@@ -63,6 +68,12 @@ def _enqueue(kind, user_id, character_id, user_text, assistant_text, extra_json)
     conn = get_conn()
     try:
         cur = conn.cursor()
+        cur.execute('SELECT status FROM users WHERE id = %s', (user_id,))
+        user = cur.fetchone()
+        if user and user[0] == 'banned':
+            cur.close()
+            conn.close()
+            return None
         cur.execute(
         '''INSERT INTO memory_jobs
            (kind, user_id, character_id, user_text, assistant_text, extra_json, status)
@@ -106,6 +117,7 @@ def _claim_one():
                       extra_json, attempts
                FROM memory_jobs
                WHERE status = 'pending' AND attempts < %s
+                 AND (available_at IS NULL OR available_at <= now())
                ORDER BY id ASC
                LIMIT 1''',
             (MAX_ATTEMPTS,)
@@ -120,7 +132,8 @@ def _claim_one():
                SET status = 'running',
                    attempts = attempts + 1,
                    updated_at = CURRENT_TIMESTAMP
-               WHERE id = %s AND status = 'pending' ''',
+               WHERE id = %s AND status = 'pending'
+                 AND (available_at IS NULL OR available_at <= now())''',
             (job_id,)
         )
         if cur.rowcount == 0:
@@ -145,8 +158,49 @@ def _claim_one():
         conn.close()
 
 
+def _next_day_start():
+    now = datetime.now(CN_TZ)
+    tomorrow = now.date() + timedelta(days=1)
+    return datetime(tomorrow.year, tomorrow.month, tomorrow.day, tzinfo=CN_TZ)
+
+
+def _defer_job(job_id, last_error):
+    """放回 pending，明天 00:00（北京时间）再领。这次不算失败次数。"""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            '''UPDATE memory_jobs
+               SET status = 'pending',
+                   last_error = %s,
+                   attempts = GREATEST(attempts - 1, 0),
+                   available_at = %s,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s''',
+            (last_error, _next_day_start(), job_id),
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+
+
 def _run_job(row):
     job_id, kind, user_id, character_id, user_text, assistant_text, extra_json, attempts = row
+    from bg_budget import decide_bg_run
+    reason = decide_bg_run(user_id, 'memory_extract', f'memory_job:{job_id}', count_user_limit=False)
+    if reason in ('disabled', 'banned', 'missing', 'inactive'):
+        _set_status(job_id, 'skipped', reason)
+        return 'skipped'
+    if reason == 'global_limit':
+        _defer_job(job_id, 'budget')
+        return 'defer'
+    if reason not in ('ok', 'duplicate'):
+        _set_status(job_id, 'skipped', reason)
+        return 'skipped'
+    # duplicate 表示这个 job 的额度已经登记过。重试接着做，不再占一次。
+    # 主动消息和日记用 claim_bg_run，duplicate 仍然会跳过。
     try:
         ok = False
         if kind == 'group':
@@ -183,7 +237,7 @@ def _run_job(row):
 
 
 def _loop():
-    while True:
+    while not _STOP.is_set():
         try:
             row = _claim_one()
             if row:
@@ -201,6 +255,7 @@ def start_memory_worker():
     with _LOCK:
         if _THREAD is not None and _THREAD.is_alive():
             return
+        _STOP.clear()
         _THREAD = threading.Thread(target=_loop, name='memory-jobs', daemon=True)
         _THREAD.start()
         print('[memory_jobs] worker 已启动')

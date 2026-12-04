@@ -76,36 +76,42 @@ def create_account(user_id, name, initial_balance=0, icon='💰', sort_order=0):
         conn.close()
 
 
-def update_account(account_id, fields):
+def update_account(account_id, fields, user_id):
     cols, vals = [], []
     for k in ['name', 'initial_balance', 'icon', 'sort_order']:
         if k in fields:
             cols.append(f'{k} = %s')
             vals.append(fields[k])
     if not cols:
-        return False
-    vals.append(account_id)
+        return None
+    vals.extend([account_id, user_id])
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE accounts SET {", ".join(cols)} WHERE id = %s', vals)
+        cur.execute(
+            f'UPDATE accounts SET {", ".join(cols)} WHERE id = %s AND user_id = %s',
+            vals,
+        )
+        n = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
-        return True
+        return n
     finally:
         conn.close()
 
 
-def delete_account(account_id):
+def delete_account(account_id, user_id):
     """删账户会级联删掉挂在它下面的所有 records(FK CASCADE)。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM accounts WHERE id = %s', (account_id,))
+        cur.execute('DELETE FROM accounts WHERE id = %s AND user_id = %s', (account_id, user_id))
+        n = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        return n
     finally:
         conn.close()
 
@@ -181,6 +187,11 @@ def create_record(user_id, account_id, type_, category, desc, amount,
     conn = get_conn()
     try:
         cur = conn.cursor()
+        cur.execute('SELECT 1 FROM accounts WHERE id = %s AND user_id = %s', (account_id, user_id))
+        if not cur.fetchone():
+            cur.close()
+            conn.close()
+            return None
         cur.execute(
         '''INSERT INTO accounting_records
            (user_id, account_id, type, category, description, amount,
@@ -199,20 +210,36 @@ def create_record(user_id, account_id, type_, category, desc, amount,
         conn.close()
 
 
-def delete_record(record_id):
-    """删一条记录。如果是转账,联动删掉配对的另一条。"""
+def delete_record(record_id, user_id):
+    """删一条记录。如果是转账,联动删掉配对的另一条。不属于该用户则一行都不删。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT transfer_id FROM accounting_records WHERE id = %s', (record_id,))
+        cur.execute(
+            'SELECT transfer_id FROM accounting_records WHERE id = %s AND user_id = %s',
+            (record_id, user_id),
+        )
         row = cur.fetchone()
-        if row and row[0]:
-            cur.execute('DELETE FROM accounting_records WHERE transfer_id = %s', (row[0],))
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return 0
+        if row[0]:
+            cur.execute(
+                'DELETE FROM accounting_records WHERE transfer_id = %s AND user_id = %s',
+                (row[0], user_id),
+            )
         else:
-            cur.execute('DELETE FROM accounting_records WHERE id = %s', (record_id,))
+            cur.execute(
+                'DELETE FROM accounting_records WHERE id = %s AND user_id = %s',
+                (record_id, user_id),
+            )
+        n = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        return n
     finally:
         conn.close()
 
@@ -223,7 +250,21 @@ def delete_record(record_id):
 
 def create_transfer(user_id, from_account_id, to_account_id, amount,
                     desc='转账', record_date=None, record_time=None):
-    """一次转账 = 两条记录(共享 transfer_id)。"""
+    """一次转账 = 两条记录(共享 transfer_id)。两个账户都必须属于该用户。"""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            'SELECT id FROM accounts WHERE user_id = %s AND id IN (%s, %s)',
+            (user_id, from_account_id, to_account_id),
+        )
+        owned = {r[0] for r in cur.fetchall()}
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+    if from_account_id not in owned or to_account_id not in owned:
+        return None
     tid = str(uuid.uuid4())
     from_id = create_record(
         user_id, from_account_id, 'out', '转账', desc, amount,

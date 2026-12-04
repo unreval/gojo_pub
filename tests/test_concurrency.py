@@ -23,8 +23,8 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
     try:
         cur = conn.cursor()
         cur.execute(
-            """INSERT INTO characters (id, name, core_prompt)
-               VALUES ('default', '助手', 'test')
+            """INSERT INTO characters (id, name, core_prompt, owner_id)
+               VALUES ('default', '助手', 'test', 'u-conc')
                ON CONFLICT (id) DO NOTHING"""
         )
         cur.execute(
@@ -51,6 +51,10 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
 
     app = FastAPI()
     app.include_router(route_chat.router)
+    from auth import current_user
+    app.dependency_overrides[current_user] = lambda: {
+        'id': 'u-conc', 'email': 'c@example.com', 'role': 'user',
+    }
     payload = {'text': 'hello', 'user_id': 'u-conc', 'character_id': 'default'}
 
     async def fire():

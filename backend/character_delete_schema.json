@@ -1,4 +1,15 @@
 {
+  "admin_bootstrap": [
+    "bound_at",
+    "singleton",
+    "user_id"
+  ],
+  "auth_rate_events": [
+    "created_at",
+    "id",
+    "scope",
+    "subject"
+  ],
   "accounting_records": [
     "account_id",
     "amount",
@@ -20,6 +31,13 @@
     "initial_balance",
     "name",
     "sort_order",
+    "user_id"
+  ],
+  "bg_task_runs": [
+    "created_at",
+    "kind",
+    "run_date",
+    "run_key",
     "user_id"
   ],
   "bond_memory": [
@@ -87,8 +105,10 @@
     "created_at",
     "greeting",
     "id",
+    "is_public",
     "name",
     "name_en",
+    "owner_id",
     "voice_id"
   ],
   "course_day_off": [
@@ -149,6 +169,16 @@
     "user_id",
     "visited_at"
   ],
+  "email_codes": [
+    "attempts",
+    "code_hash",
+    "created_at",
+    "email",
+    "expires_at",
+    "id",
+    "superseded_at",
+    "used_at"
+  ],
   "gojo_memory": [
     "category",
     "content",
@@ -156,6 +186,13 @@
     "importance",
     "keywords",
     "timestamp"
+  ],
+  "invite_codes": [
+    "code",
+    "created_by",
+    "expires_at",
+    "used_at",
+    "used_by"
   ],
   "long_memory": [
     "category",
@@ -172,6 +209,7 @@
   "memory_jobs": [
     "assistant_text",
     "attempts",
+    "available_at",
     "character_id",
     "created_at",
     "extra_json",
@@ -349,5 +387,14 @@
     "last_chat_date",
     "total_days",
     "user_id"
+  ],
+  "users": [
+    "created_at",
+    "email",
+    "id",
+    "last_login_at",
+    "role",
+    "status",
+    "token_version"
   ]
 }

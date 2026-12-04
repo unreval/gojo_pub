@@ -53,6 +53,18 @@ def save_token(user_id, token):
         conn.close()
 
 
+def delete_tokens(user_id):
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute('DELETE FROM push_token WHERE user_id = %s', (user_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+
+
 def get_tokens(user_id):
     conn = get_conn()
     try:

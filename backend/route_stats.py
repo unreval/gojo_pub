@@ -5,19 +5,21 @@
 用了 /characters_all 这种带下划线的名字是为了避开 route_character.py 里
 已经存在的 GET /characters/{id}——放同名字面路径可能会互相盖住,分开省心。
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 from db import get_conn
+from auth import current_user
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user)])
 
 
 @router.get('/stats')
-def get_stats(user_id: str = 'default'):
+def get_stats(user: dict = Depends(current_user)):
     """返回用户的聊天累计天数、首末日期。
     没有记录就返回 0(不是 404,免得前端把它当错误)。
     """
+    user_id = user['id']
     conn = get_conn()
     try:
         cur = conn.cursor()
@@ -46,13 +48,14 @@ def get_stats(user_id: str = 'default'):
 
 
 @router.get('/characters_all')
-def list_all_characters():
+def list_all_characters(user: dict = Depends(current_user)):
     """列出 characters 表里所有角色的基本信息,给日记列表这类"多角色"页面用。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
-        'SELECT id, name, avatar_url FROM characters ORDER BY created_at ASC, id ASC'
+        'SELECT id, name, avatar_url FROM characters WHERE COALESCE(is_public, false) OR owner_id = %s ORDER BY created_at ASC, id ASC',
+        (user['id'],),
     )
         rows = cur.fetchall()
         cur.close()
