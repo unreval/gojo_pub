@@ -110,7 +110,7 @@ def test_t1_login_flow(database, capsys):
         results = []
 
         def once():
-            transport = httpx.ASGITransport(app=_app(), lifespan='off')
+            transport = httpx.ASGITransport(app=_app())
             with httpx.Client(transport=transport, base_url='http://test') as other:
                 results.append(other.post('/auth/verify', json={'email': race_email, 'code': race_code}).status_code)
 
@@ -138,7 +138,7 @@ def test_t1_login_flow(database, capsys):
         results.clear()
 
         def claim():
-            transport = httpx.ASGITransport(app=_app(), lifespan='off')
+            transport = httpx.ASGITransport(app=_app())
             with httpx.Client(transport=transport, base_url='http://test') as other:
                 results.append(other.post('/auth/verify', json={'email': same_email, 'code': other_code}).status_code)
 
