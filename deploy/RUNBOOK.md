@@ -159,3 +159,21 @@ docker exec gojo-restore-drill psql -U postgres -d postgres -c "SELECT 'characte
 ```bash
 docker rm -f gojo-restore-drill
 ```
+
+## 7. 升级 Python 依赖
+
+`requirements.txt` 和 `tests/requirements.txt` 写宽松范围，表示想要哪些版本。镜像和 CI 不读这两个文件，只安装对应的 lock。lock 里每个包（含间接依赖）都是精确的 `==`。
+
+`requirements.txt` 里 `opentelemetry-api<1.46` 的上限和那行注释要留着。1.46 把 `get_logger` 的 `version` / `logger_provider` 改成仅关键字参数，FastAPI 0.165 仍按位置传入，异常响应会变成 500。
+
+升级时按这个顺序：
+
+1. 改 `requirements.txt` 或 `tests/requirements.txt` 里的范围。
+2. 在和 CI、镜像相同的 Python 3.11 Linux 环境里重新生成 lock。仓库根目录执行：
+
+```bash
+docker run --rm -v "$PWD":/app -w /app python:3.11-slim bash -c "pip install -q pip-tools && pip-compile --strip-extras --newline=lf -o requirements.lock requirements.txt && pip-compile --strip-extras --newline=lf -c requirements.lock -o tests/requirements.lock tests/requirements.txt"
+```
+
+3. 把改过的 txt 和两个 lock 一起提交，开 PR，等 CI 跑过再合。
+

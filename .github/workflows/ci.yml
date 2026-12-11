@@ -23,14 +23,14 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
       - name: 安装依赖
-        run: pip install -r requirements.txt -r tests/requirements.txt
+        run: pip install -r requirements.lock -r tests/requirements.lock
 
       - name: 运行测试
         env:
@@ -45,7 +45,7 @@ jobs:
     needs: tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 生成 deploy/.env
         run: |
