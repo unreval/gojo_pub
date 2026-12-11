@@ -1,136 +1,73 @@
-"""聊天路由：/chat/text /chat/story /chat/proactive /chat/voice_text /chat/voice_story /chat/voice/proactive /transcribe
+"""聊天路由：/chat/text（一次性返回） /chat/stream（流式 SSE） /chat/proactive
 
+★ 输出协议：模型返回单行 JSON {"emotion":..,"messages":[{"jp","zh"}..], 可选 reminder 等}。
+  解析宽松（从第一个 { 抠到配平的 }），失败重试，最后"纯日语救援"，再不行用兜底句。
 
-★ v-fix：预填 JSON（修"空循环"）
-  - 模型有时不输出 JSON、直接吐纯日语 → 解析失败 → 重试5次全废 → 落兜底"没听清"。
-  - 解法：在 messages 末尾预填一条 {'role':'assistant','content':'{'}，强制模型必须从 { 接着写 JSON，
-    拿到回复后把开头的 { 补回去再解析。所有产生 JSON 的端点都套用（见 _create_json）。
+★ /chat/stream：每个气泡一生成完就推给前端，语音并行合成、好一段推一段。
+  首字时间 ≈ 模型吐出第一条气泡的时间，不用再等整段 JSON + 全部语音。
+  事件：message / audio / replace / done / error（格式见 _stream_turn 注释）。
 
-★ 记账升级：/chat/text 里,LLM 返回 pending_transaction 时,后端只透传给前端(不写库),
-  由前端确认卡引导用户核对后再 POST /accounting/records 落库。其他 handler 一律不做记账检测。
+★ 记账：LLM 返回 pending_transaction 时只透传给前端（不写库），
+  由前端确认卡引导用户核对后再 POST /accounting/records 落库。
 """
-import threading
-import random
 import json
-import anthropic
-import config
-from character_lifecycle import character_work
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+import queue
+import random
+import re
+import threading
+import traceback
 
-from ai_client import anthropic_create, extract_content_blocks
-from config import ANTHROPIC_KEY, EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID, MODEL_MAIN, MODEL_JP_AUX
-from db import get_conn
-from utils import (
-    ingest_model_output, sanitize_user_reply, contains_offline_marker,
-    finalize_user_messages,
-)
-from tts import tts_to_b64, transcribe_audio_b64
-from prompt import build_system_blocks, log_cache_usage
-from user_memory import (
-    save_short_memory, get_short_memory,
-    update_chat_days, SHORT_MEMORY_MAX,
-)
-from memory_jobs import enqueue_private_extraction
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse, StreamingResponse
+
+import tts
+from ai_client import chat_main, stream_main
+from character_lifecycle import character_work, source_scope
 from characters import get_character
+from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
+from db import get_conn
+from memory_jobs import enqueue_private_extraction
+from prompt import build_system_blocks, log_cache_usage
+from task_dedup import find_similar_task   # ★ 模糊去重：同时段+意思相近就算同一件事
 from tasks import (
     find_duplicate_task,
     find_and_delete_tasks_by_keyword,
     delete_latest_task,
 )
-from task_dedup import find_similar_task   # ★ 模糊去重：同时段+意思相近就算同一件事
+from tts import tts_to_b64
+from user_memory import (
+    save_short_memory, get_short_memory,
+    update_chat_days, SHORT_MEMORY_MAX,
+)
+from utils import (
+    ingest_model_output, sanitize_user_reply, contains_offline_marker,
+    finalize_user_messages, sanitize_jp, _slice_balanced_object,
+)
 
 router = APIRouter()
-# ★ 不再在模块级建 client——key 现在可以在 App 设置页里改，
-#   每次调用时按当前配置新建（见 _create_json）
 
-# ★ 预填：强制模型从 { 开始输出 JSON
+
+# 模型调用都经过这两个名字，测试可以直接 monkeypatch 掉。
 def _create_json(model, max_tokens, system_blocks, messages):
-    """统一的模型调用。
-    ★ 不再预填 assistant '{'——claude-sonnet-4-6 不支持 assistant prefill（会 400）。
-    改为直接调用，靠下面 _parse_reply 的宽松解析（从第一个 { 抠到最后一个 }）扛住
-    模型偶尔在 JSON 前多说两句的情况。返回 (raw_text, response)。"""
-    provider = (config.get_setting('LLM_PROVIDER') or 'claude').lower()
+    """一次完整调用，返回 (raw_text, response)。实现在 ai_client.chat_main。"""
+    return chat_main(model, max_tokens, system_blocks, messages)
 
-    # model 传 'main' / 'fast' 标记，这里按当前配置解析成真实模型名
-    if model == 'main':
-        model = config.get_setting('MODEL_MAIN')
-    elif model == 'fast':
-        model = config.get_setting('MODEL_JP_AUX')
 
-    if provider == 'deepseek':
-        import requests as _requests
-        # DeepSeek 不支持 system_blocks 数组结构（那是 Anthropic 的 prompt cache 格式），
-        # 把所有块拼成一段纯文本 system prompt
-        if isinstance(system_blocks, list):
-            sys_text = '\n\n'.join(
-                b.get('text', '') if isinstance(b, dict) else str(b)
-                for b in system_blocks
-            )
-        else:
-            sys_text = str(system_blocks)
+def _stream_json(model, max_tokens, system_blocks, messages):
+    """流式调用，逐段 yield 文本。实现在 ai_client.stream_main。"""
+    return stream_main(model, max_tokens, system_blocks, messages)
 
-        api_key = config.get_setting('DEEPSEEK_KEY')
-        if not api_key:
-            raise RuntimeError('DEEPSEEK_KEY 未设置')
-        base_url = (config.get_setting('DEEPSEEK_BASE_URL') or '').strip()
-        if not base_url.startswith('http'):
-            base_url = 'https://api.deepseek.com'
 
-        # 多模态 content 降级成纯文本（DeepSeek/中转 不支持图片输入）
-        ds_msgs = [{'role': 'system', 'content': sys_text}]
-        for m in messages:
-            c = m.get('content')
-            if isinstance(c, list):
-                texts = [b.get('text', '') for b in c
-                         if isinstance(b, dict) and b.get('type') == 'text']
-                c = '\n'.join(t for t in texts if t) or '[图片]'
-            ds_msgs.append({'role': m['role'], 'content': c})
-
-        # ★ 中转 API 用设置页填的 DEEPSEEK_MODEL（用户专门配的模型名）
-        ds_model = (config.get_setting('DEEPSEEK_MODEL') or '').strip() or model
-        resp = _requests.post(
-            f'{base_url.rstrip("/")}/chat/completions',
-            headers={
-                'Authorization': f'Bearer {api_key}',
-                'Content-Type': 'application/json',
-            },
-            json={
-                'model': ds_model,
-                'max_tokens': max_tokens,
-                'messages': ds_msgs,
-            },
-            timeout=60,
-        )
-        body = resp.text.strip()
-        # ★ 诊断：中转 API 出问题时把真实返回打出来，否则只能看到 JSONDecodeError 猜不到原因
-        if resp.status_code != 200 or not body or body[0] not in '{[':
-            print(f'[deepseek] ⚠️ 异常响应 model={ds_model} url={base_url} '
-                  f'status={resp.status_code} ct={resp.headers.get("content-type")} '
-                  f'len={len(body)} body={body[:500]!r}')
-            raise RuntimeError(
-                f'中转 API 返回非 JSON (status={resp.status_code}, '
-                f'model={ds_model}): {body[:200] or "空响应"}')
-        data = json.loads(body)
-        try:
-            raw = extract_content_blocks(data['choices'][0]['message'].get('content') or '').strip()
-        except (KeyError, IndexError):
-            raise RuntimeError(f'DeepSeek 响应结构异常: {json.dumps(data)[:300]}')
-        return raw, data
-
-    # ── Claude ──
-    api_key = config.get_setting('ANTHROPIC_KEY')
-    if not api_key:
-        raise RuntimeError('ANTHROPIC_KEY 未设置')
-    client = anthropic.Anthropic(api_key=api_key, timeout=60)
-    response, raw = anthropic_create(
-        client,
-        model=model,
-        max_tokens=max_tokens,
-        system=system_blocks,
-        messages=messages,
-    )
-    return (raw or '').strip(), response
+def _attach_audio(msgs, emotion, voice_id, enabled=True):
+    """给每条气泡并行合成语音（总耗时≈最慢的一段）。enabled=False 时留空，
+    前端之后按需调 /tts/resynth。"""
+    if not enabled or not msgs:
+        for m in msgs:
+            m['audio_b64'] = ''
+        return
+    audios = tts.synth_many([m['jp'] for m in msgs], emotion, voice_id, fn=tts_to_b64)
+    for m, a in zip(msgs, audios):
+        m['audio_b64'] = a
 
 
 def _msg_has_json_debris(m: dict) -> bool:
@@ -316,20 +253,33 @@ def _start_relationship_update(user_id, character_id, user_text, full_jp,
     ).start()
 
 
-@router.post('/chat/text')
-@character_work
-def chat_text(data: dict):
+
+# ═══════════════════════════════════════════════════════════════════
+#  一轮对话 = 准备 → 生成 → 收尾。/chat/text 和 /chat/stream 共用。
+# ═══════════════════════════════════════════════════════════════════
+
+_FALLBACK_POOL = [
+    {'jp': 'ん？ちょっと聞き取れなかった。もう一回言って。', 'zh': '嗯？没太听清，再说一遍。'},
+    {'jp': 'さあ、なんだろうね。', 'zh': '谁知道呢。'},
+    {'jp': 'へえ、それで？', 'zh': '哦？然后呢？'},
+    {'jp': 'ふっ、急にどうしたの。', 'zh': '哼，怎么突然这样。'},
+]
+
+
+def _prepare_turn(data):
+    """返回 (ctx, None)；或 (None, (payload, status)) 表示直接结束（参数错 / 角色忙）。"""
     user_text    = data.get('text', '')
     user_id      = data.get('user_id', 'default')
     character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
 
     if not user_text:
-        return JSONResponse({'error': 'no input'}, status_code=400)
+        return None, ({'error': 'no input'}, 400)
 
     char = get_character(character_id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return None, ({'error': f'character {character_id} not found'}, 404)
 
+    # ★ 角色日程:他现在可能真的走不开(上课/出任务/洗澡)。
     # ★ 角色日程:他现在可能真的走不开(上课/出任务/洗澡)。
     #   走不开就【只已读不回】,并排一条 promise 等忙完再回 ——
     #   这比秒回一句"我在忙"更像真人。
@@ -398,14 +348,14 @@ def chat_text(data: dict):
             except Exception as _e:
                 print(f'[{user_id}] 排延迟回复失败:{_e}')
 
-            return JSONResponse({
+            return None, ({
                 'busy': True,
                 'activity': act['title'],
                 'location': act.get('location', ''),
                 'until': act['end_time'],
                 'free_at': free_at,
                 'total_days': update_chat_days(user_id),
-            })
+            }, 200)
     except Exception as _e:
         # ★ 日程系统不可用 / 无日程 → 静默跳过,走正常聊天流程
         print(f'[{user_id}] 日程检查跳过(不影响聊天):{_e}')
@@ -420,52 +370,69 @@ def chat_text(data: dict):
     if short_memories:
         recall_query = user_text + ' ' + ' '.join(c for _, c in short_memories[-2:])
 
-    system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    return {
+        'user_text': user_text, 'user_id': user_id, 'character_id': character_id,
+        'char': char, 'total_days': total_days, 'short_memories': short_memories,
+        'messages': messages,
+        'system_blocks': build_system_blocks(user_id, character_id, recall_query),
+        'last_visible': '',   # 剥离内部状态后的可见原文，用于"纯日语救援"
+    }, None
 
-    result = None
-    last_visible = ''   # ★ 记住剥离内部状态后的可见原文，用于"纯日语救援"
-    for attempt in range(3):
+
+def _accept(raw, ctx):
+    """解析一次模型原文；合格返回 dict，否则 None。"""
+    parsed, visible = _ingest(raw, ctx['user_id'], ctx['character_id'])
+    if visible:
+        ctx['last_visible'] = visible
+    elif raw:
+        ctx['last_visible'] = sanitize_user_reply(raw)
+    if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) > 0:
+        if all(_valid_msg(m) for m in parsed['messages']):
+            return parsed
+    return None
+
+
+def _generate_reply(ctx, attempts=3):
+    """同步生成：最多 attempts 次，再不行救援 / 兜底。总会返回一个 result。"""
+    uid, cid = ctx['user_id'], ctx['character_id']
+    for attempt in range(attempts):
         try:
-            raw, response = _create_json('main', 4096, system_blocks, messages)
-            log_cache_usage(f'chat:{character_id}', response)
-            print(f'[{user_id}][{character_id}] attempt {attempt+1}: {raw[:120]}...')
-            parsed, visible = _ingest(raw, user_id, character_id)
-            if visible:
-                last_visible = visible
-            elif raw:
-                last_visible = sanitize_user_reply(raw)
-            if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) > 0:
-                if all(_valid_msg(m) for m in parsed['messages']):
-                    result = parsed
-                    break
+            raw, response = _create_json('main', 4096, ctx['system_blocks'], ctx['messages'])
+            log_cache_usage(f'chat:{cid}', response)
+            print(f'[{uid}][{cid}] attempt {attempt+1}: {raw[:120]}...')
+            result = _accept(raw, ctx)
+            if result:
+                return result
         except Exception as e:
-            import traceback
             print(f'attempt {attempt+1} error: {type(e).__name__}: {e}')
             traceback.print_exc()
+    return _rescue(ctx)
 
-    # ★ 纯日语救援：模型说了日语但没包成 JSON（解析全失败）时，
-    #   与其甩一句"没听清"，不如把他真正说的话用上——比兜底自然得多。
-    #   这里只用剥离内部状态后的 visible，避免 OFFLINE_CHARACTER_STATES 漏到手机上。
-    if not result and last_visible:
-        salvaged = _salvage_japanese(last_visible)
+
+def _rescue(ctx):
+    # ★ 纯日语救援：模型说了日语但没包成 JSON 时，用上他真正说的话，比兜底自然。
+    #   只用剥离内部状态后的 visible，避免 OFFLINE_CHARACTER_STATES 漏到手机上。
+    if ctx['last_visible']:
+        salvaged = _salvage_japanese(ctx['last_visible'])
         if salvaged:
-            result = {'emotion': '平静', 'messages': [salvaged]}
-            print(f'[{user_id}][{character_id}] 纯日语救援：{salvaged["jp"][:40]}')
+            print(f"[{ctx['user_id']}][{ctx['character_id']}] 纯日语救援：{salvaged['jp'][:40]}")
+            return {'emotion': '平静', 'messages': [salvaged]}
+    return {'emotion': '调皮', 'messages': [random.choice(_FALLBACK_POOL)]}
 
-    if not result:
-        fallback_pool = [
-            {'jp': 'ん？ちょっと聞き取れなかった。もう一回言って。', 'zh': '嗯？没太听清，再说一遍。'},
-            {'jp': 'さあ、なんだろうね。', 'zh': '谁知道呢。'},
-            {'jp': 'へえ、それで？', 'zh': '哦？然后呢？'},
-            {'jp': 'ふっ、急にどうしたの。', 'zh': '哼，怎么突然这样。'},
-        ]
-        result = {'emotion': '调皮', 'messages': [random.choice(fallback_pool)]}
 
-    emotion = result.get('emotion', '平静')
-    if emotion not in EMOTIONS:
-        emotion = '平静'
+def _norm_emotion(e):
+    return e if e in EMOTIONS else '平静'
 
-    msgs = _finalize_msgs(result.get('messages', []))
+
+def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
+    """存记忆、触发后台任务、处理提醒/记账/承诺，返回给前端的 dict。
+    msgs 已给出时（流式路径）不再合成语音，由调用方负责。"""
+    user_text, user_id, character_id = ctx['user_text'], ctx['user_id'], ctx['character_id']
+    char, total_days = ctx['char'], ctx['total_days']
+    emotion = _norm_emotion(result.get('emotion', '平静'))
+    synth = msgs is None
+    if synth:
+        msgs = _finalize_msgs(result.get('messages', []))
 
     full_jp = ' '.join(m['jp'] for m in msgs)
     save_short_memory(user_id, 'user', user_text, character_id)
@@ -482,13 +449,11 @@ def chat_text(data: dict):
 
     # ★ v4 感情账本异步更新
     _start_relationship_update(user_id, character_id, user_text, full_jp,
-                               char, short_memories)
+                               char, ctx['short_memories'])
 
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
-
-    print(f'[TTS:{TTS_PROVIDER}] {character_id} emotion={emotion} segs={len(msgs)} days={total_days}')
+    if synth:
+        _attach_audio(msgs, emotion, char.get('voice_id'), tts_enabled)
+        print(f'[TTS:{TTS_PROVIDER}] {character_id} emotion={emotion} segs={len(msgs)} days={total_days}')
 
     cancelled_tasks = []
     if result.get('cancel_reminder'):
@@ -608,99 +573,214 @@ def chat_text(data: dict):
         resp['pending_transaction'] = pending_tx
     if saved_promise:
         resp['saved_promise'] = saved_promise
-    return JSONResponse(resp)
+    return resp
 
 
-# ─────────────────── 长故事模式（文本）───────────────────
-
-STORY_SCENE = '''
-
-【★ 故事模式——必须遵守】
-对方想听你讲一个完整的故事。用你自己的视角和口吻来讲。
-1. 故事要完整：有开头、发展、高潮、结尾，一口气讲完，不要中途停。
-2. 融入你的性格。
-3. 分成 10-15 个气泡，每个气泡是故事的一小段。
-4. 每个气泡的【日语】控制在 40-120 字之间——这点很重要，单段太长会影响语音合成质量。
-5. jp 必须是纯日语，zh 是对应的中文翻译，不要把中文混进 jp。
-
-严格按这个 JSON 返回：
-{"emotion":"情绪","messages":[{"jp":"第一段日语","zh":"第一段中文"},{"jp":"第二段日语","zh":"第二段中文"}]}'''
-
-
-@router.post('/chat/story')
+@router.post('/chat/text')
 @character_work
-def chat_story(data: dict):
-    user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+def chat_text(data: dict):
+    """一次性返回整轮回复。body 可带 "tts": false —— 不等语音，前端之后调 /tts/resynth。"""
+    ctx, early = _prepare_turn(data)
+    if early:
+        return JSONResponse(early[0], status_code=early[1])
+    result = _generate_reply(ctx)
+    return JSONResponse(_finish_turn(ctx, result, tts_enabled=data.get('tts', True) is not False))
 
-    if not user_text:
-        return JSONResponse({'error': 'no input'}, status_code=400)
 
-    char = get_character(character_id)
-    if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+# ─────────────────── 流式 ───────────────────
 
-    total_days = update_chat_days(user_id)
-    short_memories = get_short_memory(user_id, SHORT_MEMORY_MAX, character_id)
+_EMOTION_RE = re.compile(r'"emotion"\s*:\s*"([^"]*)"')
+_MESSAGES_RE = re.compile(r'"messages"\s*:\s*\[')
 
-    messages = [{'role': r, 'content': c} for r, c in short_memories]
-    messages.append({'role': 'user', 'content': user_text})
 
-    recall_query = user_text
-    if short_memories:
-        recall_query = user_text + ' ' + ' '.join(c for _, c in short_memories[-2:])
+class _StreamParser:
+    """边收边解析 messages 数组：每凑齐一个 {"jp","zh"} 对象就吐出来。
 
-    system_blocks = build_system_blocks(user_id, character_id, recall_query, extra_suffix=STORY_SCENE)
+    清洗规则和 finalize_user_messages 完全一致（含"极短句并到下一句"），
+    所以正常情况下流式吐出的气泡 == 最后整段解析的结果。对不上时调用方发 replace。
+    遇到任何意外（脏数据 / 结构不对）就停止吐，交给最后的整段校验处理。
+    """
 
-    result = None
-    for attempt in range(5):
-        try:
-            raw, response = _create_json('main', 4000, system_blocks, messages)
-            log_cache_usage(f'story:{character_id}', response)
-            print(f'[story] attempt {attempt+1}: {raw[:120]}...')
-            parsed, _ = _ingest(raw, user_id, character_id)
-            if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) > 0:
-                if all(_valid_msg(m) for m in parsed['messages']):
-                    result = parsed
-                    break
-        except Exception as e:
-            print(f'[story] attempt {attempt+1} error: {e}')
+    def __init__(self):
+        self.buf = ''
+        self.pos = None
+        self.stopped = False
+        self.emotion = None
+        self.pending = None
+        self.emitted = []
 
-    if not result:
-        result = {
-            'emotion': '平静',
-            'messages': [
-                {'jp': 'まあ、いいよ。話を聞かせてあげる。', 'zh': '嘛，好啊，讲个故事给你听。'},
-                {'jp': '昔々、最強の呪術師がいてね。', 'zh': '很久很久以前，有一个最强的咒术师。'},
-                {'jp': 'まあ、それ僕のことなんだけど。', 'zh': '嘛，虽然那说的就是我啦。'},
-            ],
-        }
+    def feed(self, delta):
+        self.buf += delta
+        if self.emotion is None:
+            m = _EMOTION_RE.search(self.buf)
+            if m:
+                self.emotion = _norm_emotion(m.group(1))
+        if self.pos is None:
+            m = _MESSAGES_RE.search(self.buf)
+            if not m:
+                return []
+            self.pos = m.end()
+        out = []
+        while not self.stopped:
+            i = self.pos
+            while i < len(self.buf) and self.buf[i] in ' \t\r\n,':
+                i += 1
+            self.pos = i
+            if i >= len(self.buf):
+                break
+            if self.buf[i] != '{':          # ']' = 数组结束；其他字符 = 结构异常
+                self.stopped = True
+                break
+            obj = _slice_balanced_object(self.buf, i)
+            if obj is None:                 # 还没收完这个对象
+                break
+            self.pos = i + len(obj)
+            try:
+                m = json.loads(obj)
+            except ValueError:
+                self.stopped = True
+                break
+            if not isinstance(m, dict) or not _valid_msg(m):
+                self.stopped = True
+                break
+            out.extend(self._push(m))
+        return out
 
-    emotion = result.get('emotion', '平静')
-    if emotion not in EMOTIONS:
-        emotion = '平静'
+    def close(self):
+        out = []
+        if self.pending is not None:
+            out.append(self._emit(self.pending))
+            self.pending = None
+        return out
 
+    def _push(self, m):
+        jp = sanitize_jp(sanitize_user_reply(str(m.get('jp', '') or '')))
+        zh = sanitize_user_reply(str(m.get('zh', '') or ''))
+        if not jp.strip() and not zh.strip():
+            return []
+        cur = dict(m, jp=jp, zh=zh)
+        if self.pending is not None:      # 和 merge_only_extreme_short 同样的合并
+            p, self.pending = self.pending, None
+            return [self._emit({'jp': p['jp'].rstrip('。') + '。' + cur['jp'],
+                                'zh': p['zh'] + cur['zh'], 'audio_b64': ''})]
+        if len(jp) < 6:
+            self.pending = cur
+            return []
+        return [self._emit(cur)]
+
+    def _emit(self, m):
+        self.emitted.append(m)
+        return len(self.emitted) - 1, m
+
+
+def _same_msgs(a, b):
+    return [(m['jp'], m['zh']) for m in a] == [(m['jp'], m['zh']) for m in b]
+
+
+def _stream_turn(data, emit):
+    """事件（每条都是 SSE: event + JSON data）：
+      message  {index, jp, zh, emotion}      一条气泡生成好了，先显示
+      audio    {index, audio_b64}            这条气泡的语音（可能乱序到达；失败为 ''）
+      replace  {emotion, messages:[{jp,zh}]} 最终结果和已推送的不一致（重试/救援过），整体替换，
+                                             之后的 audio 按新 index 来
+      done     {...和 /chat/text 一样的字段, messages 里不含 audio_b64}
+               角色忙时 done 里是 {busy: true, ...}
+      error    {error}
+    """
+    ctx, early = _prepare_turn(data)
+    if early:
+        emit('done' if early[1] == 200 else 'error', early[0])
+        return
+
+    want_tts = data.get('tts', True) is not False
+    voice_id = ctx['char'].get('voice_id')
+    uid, cid = ctx['user_id'], ctx['character_id']
+    parser = _StreamParser()
+    audio = {}                     # index -> Future
+    sent = set()
+
+    def start_audio(i, m, emotion):
+        if want_tts:
+            audio[i] = tts.submit(m['jp'], emotion, voice_id, fn=tts_to_b64)
+
+    def flush_audio(wait=False):
+        for i, fut in list(audio.items()):
+            if i not in sent and (wait or fut.done()):
+                sent.add(i)
+                emit('audio', {'index': i, 'audio_b64': fut.result() or ''})
+
+    def push(items):
+        for i, m in items:
+            emo = parser.emotion or '平静'
+            emit('message', {'index': i, 'jp': m['jp'], 'zh': m['zh'], 'emotion': emo})
+            start_audio(i, m, emo)
+
+    parts = []
+    try:
+        for delta in _stream_json('main', 4096, ctx['system_blocks'], ctx['messages']):
+            parts.append(delta)
+            push(parser.feed(delta))
+            flush_audio()
+        push(parser.close())
+    except Exception as e:
+        print(f'[{uid}][{cid}] stream error: {type(e).__name__}: {e}')
+    raw = ''.join(parts).strip()
+    print(f'[{uid}][{cid}] stream: {raw[:120]}...')
+
+    result = _accept(raw, ctx) if raw else None
+    if result is None:
+        result = _generate_reply(ctx, attempts=2)     # 流式那次算第 1 次
+    emotion = _norm_emotion(result.get('emotion', '平静'))
     msgs = _finalize_msgs(result.get('messages', []))
 
-    full_jp = ' '.join(m['jp'] for m in msgs)
-    save_short_memory(user_id, 'user', user_text, character_id)
-    save_short_memory(user_id, 'assistant', full_jp, character_id)
-    enqueue_private_extraction(user_id, user_text, full_jp, character_id)
+    if not _same_msgs(msgs, parser.emitted):
+        audio.clear()                                  # 旧语音作废，不再推
+        sent.clear()
+        emit('replace', {'emotion': emotion,
+                         'messages': [{'jp': m['jp'], 'zh': m['zh']} for m in msgs]})
+        for i, m in enumerate(msgs):
+            start_audio(i, m, emotion)
 
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
+    resp = _finish_turn(ctx, result, msgs=msgs)
+    flush_audio(wait=True)
+    resp['messages'] = [{k: v for k, v in m.items() if k != 'audio_b64'} for m in msgs]
+    emit('done', resp)
 
-    total_chars = sum(len(m['jp']) for m in msgs)
-    print(f'[story] {character_id} emotion={emotion} segs={len(msgs)} chars={total_chars} days={total_days}')
 
-    return JSONResponse({
-        'emotion': emotion,
-        'messages': msgs,
-        'total_days': total_days,
-        'total_chars': total_chars,
-    })
+@router.post('/chat/stream')
+def chat_stream(data: dict):
+    """流式版 /chat/text（SSE）。请求体和 /chat/text 相同。
+
+    真正的工作在独立线程里跑完：用户中途退出页面，这一轮照样生成、存记忆，不会半截丢掉。
+    """
+    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    q = queue.Queue()
+
+    def emit(event, payload):
+        q.put((event, payload))
+
+    def work():
+        with source_scope([character_id]):
+            try:
+                _stream_turn(data, emit)
+            except Exception as e:
+                traceback.print_exc()
+                emit('error', {'error': f'{type(e).__name__}: {e}'})
+            finally:
+                q.put(None)
+
+    threading.Thread(target=work, daemon=True, name='chat-stream').start()
+
+    def events():
+        while True:
+            item = q.get()
+            if item is None:
+                return
+            event, payload = item
+            yield f'event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n'
+
+    return StreamingResponse(events(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 # ─────────────────── 主动消息（日程提醒 / 超时追问） ───────────────────
@@ -759,274 +839,7 @@ def chat_proactive(data: dict):
     full_jp = ' '.join(m['jp'] for m in msgs)
     save_short_memory(user_id, 'assistant', full_jp, character_id)
 
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
+    _attach_audio(msgs, emotion, char.get('voice_id'))
 
     print(f'[proactive] {character_id} mode={mode} task={task_title}')
     return JSONResponse({'emotion': emotion, 'messages': msgs})
-
-
-# ─────────────────── 语音通话专用（Haiku 极速版） ───────────────────
-
-VOICE_CALL_SCENE = '''
-
-【★ 语音通话场景】
-现在在和对方打电话。回复自然口语化，根据对方说的话灵活决定回复条数和长度：
-- 简单寒暄/短句 → 1条气泡，简短回应
-- 对方说了重要的事/问了复杂的问题 → 可以分2-3条气泡，像真打电话一样自然衔接
-- 每条气泡10-50字，不要长篇大论，但也不要过于压缩。'''
-
-
-@router.post('/chat/voice_text')
-@character_work
-def chat_voice_text(data: dict):
-    """语音通话快速回复（Haiku，比 Sonnet 快 2-3 倍）"""
-    user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
-
-    if not user_text:
-        return JSONResponse({'error': 'no input'}, status_code=400)
-
-    char = get_character(character_id)
-    if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
-
-    short_memories = get_short_memory(user_id, SHORT_MEMORY_MAX, character_id)
-    messages = [{'role': r, 'content': c} for r, c in short_memories]
-    messages.append({'role': 'user', 'content': user_text})
-
-    system_blocks = build_system_blocks(user_id, character_id, user_text, extra_suffix=VOICE_CALL_SCENE)
-
-    result = None
-    for attempt in range(3):
-        try:
-            raw, response = _create_json('fast', 500, system_blocks, messages)
-            log_cache_usage(f'voice:{character_id}', response)
-            parsed, _ = _ingest(raw, user_id, character_id)
-            if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) > 0:
-                if all(_valid_msg(m) for m in parsed['messages']):
-                    result = parsed
-                    break
-        except Exception as e:
-            print(f'[voice_text] attempt {attempt+1} error: {e}')
-
-    if not result:
-        result = {'emotion': '调皮', 'messages': [{'jp': 'ふっ、何か言った？', 'zh': '哼，你说了什么？'}]}
-
-    emotion = result.get('emotion', '平静')
-    if emotion not in EMOTIONS:
-        emotion = '平静'
-
-    msgs = _finalize_msgs(result.get('messages', []))
-
-    full_jp = ' '.join(m['jp'] for m in msgs)
-    save_short_memory(user_id, 'user', user_text, character_id)
-    save_short_memory(user_id, 'assistant', full_jp, character_id)
-    enqueue_private_extraction(user_id, user_text, full_jp, character_id)
-
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
-
-    print(f'[voice_text] {character_id} emotion={emotion} segs={len(msgs)}')
-    return JSONResponse({'emotion': emotion, 'messages': msgs})
-
-
-# ─────────────────── 语音通话·长故事模式 ───────────────────
-
-VOICE_STORY_SCENE = '''
-
-【★ 语音通话·长故事模式】
-对方想在通话里听你讲故事。用你自己的视角和口吻，像真的在电话里娓娓道来。
-1. 故事要完整：开头、发展、高潮、结尾，一口气讲完。
-2. 分成 8-15 个气泡，每个气泡是故事的一小段。
-3. 每个气泡的【日语】控制在 40-90 字之间——通话场景要短一点更自然，也保证语音质量。
-4. jp 必须是纯日语，zh 是对应中文翻译，不要把中文混进 jp。
-
-严格按这个 JSON 返回：
-{"emotion":"情绪","messages":[{"jp":"第一段日语","zh":"第一段中文"},{"jp":"第二段日语","zh":"第二段中文"}]}'''
-
-
-@router.post('/chat/voice_story')
-@character_work
-def chat_voice_story(data: dict):
-    user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
-
-    if not user_text:
-        return JSONResponse({'error': 'no input'}, status_code=400)
-
-    char = get_character(character_id)
-    if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
-
-    short_memories = get_short_memory(user_id, 4, character_id)
-    messages = [{'role': r, 'content': c} for r, c in short_memories]
-    messages.append({'role': 'user', 'content': user_text})
-
-    system_blocks = build_system_blocks(user_id, character_id, user_text, extra_suffix=VOICE_STORY_SCENE)
-
-    result = None
-    for attempt in range(5):
-        try:
-            raw, response = _create_json('main', 3000, system_blocks, messages)
-            log_cache_usage(f'voice_story:{character_id}', response)
-            parsed, _ = _ingest(raw, user_id, character_id)
-            if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) >= 3:
-                if all(_valid_msg(m) for m in parsed['messages']):
-                    result = parsed
-                    break
-        except Exception as e:
-            print(f'[voice_story] attempt {attempt+1} error: {e}')
-
-    if not result:
-        result = {
-            'emotion': '平静',
-            'messages': [
-                {'jp': 'さて、どんな話をしようか。', 'zh': '那么，讲个什么故事呢。'},
-                {'jp': '昔々、最強の呪術師がいてね。', 'zh': '很久很久以前，有一个最强的咒术师。'},
-                {'jp': 'まあ、それ僕のことなんだけど。', 'zh': '嘛，虽然那说的就是我啦。'},
-            ],
-        }
-
-    emotion = result.get('emotion', '平静')
-    if emotion not in EMOTIONS:
-        emotion = '平静'
-
-    msgs = _finalize_msgs(result.get('messages', []))
-
-    full_jp = ' '.join(m['jp'] for m in msgs)
-    save_short_memory(user_id, 'user', user_text, character_id)
-    save_short_memory(user_id, 'assistant', full_jp, character_id)
-    enqueue_private_extraction(user_id, user_text, full_jp, character_id)
-
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
-
-    total_chars = sum(len(m['jp']) for m in msgs)
-    print(f'[voice_story] {character_id} emotion={emotion} segs={len(msgs)} chars={total_chars}')
-
-    return JSONResponse({
-        'emotion': emotion,
-        'messages': msgs,
-        'total_chars': total_chars,
-    })
-
-
-# ─────────────────── 语音通话主动开口（接通开场 / 沉默追问） ───────────────────
-
-@router.post('/chat/voice/proactive')
-@character_work
-def chat_voice_proactive(data: dict):
-    user_id         = data.get('user_id', 'default')
-    character_id    = data.get('character_id', DEFAULT_CHARACTER_ID)
-    mode            = data.get('mode', 'idle')
-    silence_seconds = int(data.get('silence_seconds', 15))
-
-    char = get_character(character_id)
-    if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
-
-    if mode == 'greeting':
-        trigger = ('【系统:电话刚接通。'
-                   '按你此刻对她的【真实态度】开口——不是"客服接通"式打招呼,不是默认关心。'
-                   '如果记忆里你们【几乎不认识】(短记忆里没什么东西),你的反应应该像"陌生人突然打进来电话"——警觉/不解/追问"是谁""什么事",按你的人设自然反应。'
-                   '如果之前刚吵过、刚被冒犯过、话题正憋着气,那就【带着那股气】开口,不要装没事。'
-                   '如果之前聊得正常,就顺着上一句自然接下去(别复述)。'
-                   '1-2 句,自然口语。'
-                   '★ 严禁默认"想听你声音"/"来了啊"/"怎么打过来了想我了"这类熟人调情腔——除非你们真的到那一步。】')
-        scene = '''
-
-【★ 语音通话·接通开场】
-你刚接起对方的电话。你的【第一反应】完全取决于:
-1. 记忆里你们是什么关系?(陌生 / 有过几次接触 / 熟 / 亲近)
-2. 上一次对话是什么气氛?(和平 / 有摩擦 / 你还带着气 / 温和收线)
-
-按这两点决定开口方式,不要走"接电话默认打招呼"的自动化剧本。
-1-2 句,自然口语。'''
-        n_recent = 6
-    elif mode == 'missed' or silence_seconds > 60:
-        trigger = '【系统：对方已经很久没说话了，可能在发呆或者走神了。你主动问她在干嘛，语气慵懒带点调侃，一两句就好。】'
-        scene = '''
-
-【★ 语音通话沉默场景】
-现在你和对方在打电话，对方没说话。你主动开口打破沉默。
-只输出1条气泡，15字以内，自然简短，像真打电话一样。'''
-        n_recent = 4
-    elif silence_seconds > 30:
-        trigger = '【系统：对方沉默了一会儿了。你稍微催一下，带点撒娇或不耐烦，一两句就好。】'
-        scene = '''
-
-【★ 语音通话沉默场景】
-现在你和对方在打电话，对方没说话。你主动开口打破沉默。
-只输出1条气泡，15字以内，自然简短，像真打电话一样。'''
-        n_recent = 4
-    else:
-        trigger = '【系统：对方刚沉默了几秒。你轻声问一句"在干嘛？"或者类似的，自然一点，一两句就好。】'
-        scene = '''
-
-【★ 语音通话沉默场景】
-现在你和对方在打电话，对方没说话。你主动开口打破沉默。
-只输出1条气泡，15字以内，自然简短，像真打电话一样。'''
-        n_recent = 4
-
-    short_memories = get_short_memory(user_id, n_recent, character_id)
-    messages = [{'role': r, 'content': c} for r, c in short_memories]
-    messages.append({'role': 'user', 'content': trigger})
-
-    system_blocks = build_system_blocks(user_id, character_id, '', extra_suffix=scene)
-
-    result = None
-    for attempt in range(3):
-        try:
-            raw, response = _create_json('fast', 300, system_blocks, messages)
-            log_cache_usage(f'voice_proactive:{character_id}', response)
-            parsed, _ = _ingest(raw, user_id, character_id)
-            if parsed and isinstance(parsed.get('messages'), list) and len(parsed['messages']) > 0:
-                if all(_valid_msg(m) for m in parsed['messages']):
-                    result = parsed
-                    break
-        except Exception as e:
-            print(f'[voice_proactive] attempt {attempt+1} error: {e}')
-
-    if not result:
-        if mode == 'greeting':
-            result = {'emotion': '调皮', 'messages': [{'jp': 'もしもし、どうした？', 'zh': '喂，怎么啦？'}]}
-        elif mode == 'missed':
-            result = {'emotion': '疑惑', 'messages': [{'jp': 'おい、聞こえてる？', 'zh': '喂，能听到吗？'}]}
-        elif silence_seconds > 30:
-            result = {'emotion': '调皮', 'messages': [{'jp': 'ねえ、寝ちゃった？', 'zh': '喂，睡着了吗？'}]}
-        else:
-            result = {'emotion': '平静', 'messages': [{'jp': 'どうした？', 'zh': '怎么了？'}]}
-
-    emotion = result.get('emotion', '平静')
-    if emotion not in EMOTIONS:
-        emotion = '平静'
-
-    msgs = _finalize_msgs(result.get('messages', []))
-    msgs = msgs[:2] if mode == 'greeting' else msgs[:1]
-
-    full_jp = ' '.join(m['jp'] for m in msgs)
-    save_short_memory(user_id, 'assistant', full_jp, character_id)
-
-    voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
-
-    print(f'[voice_proactive] {character_id} mode={mode} silence={silence_seconds}s')
-    return JSONResponse({'emotion': emotion, 'messages': msgs})
-
-
-# ─────────────────── Whisper 转录 ───────────────────
-
-@router.post('/transcribe')
-def transcribe(data: dict):
-    audio_b64 = data.get('audio_base64', '')
-    if not audio_b64:
-        return JSONResponse({'error': 'no audio'}, status_code=400)
-    result = transcribe_audio_b64(audio_b64)
-    return JSONResponse(result)

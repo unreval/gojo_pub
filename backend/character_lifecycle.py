@@ -69,9 +69,10 @@ def character_work(fn):
 
 def configure_connection(conn):
     # Session setting survives the existing code's multiple commits per connection.
+    # 两条语句一次发出：每次取连接少一个数据库往返。
     with conn.cursor() as cur:
-        cur.execute("SET search_path TO public")
-        cur.execute("SELECT set_config('gojo.source_characters', %s, false)",
+        cur.execute("SET search_path TO public; "
+                    "SELECT set_config('gojo.source_characters', %s, false)",
                     (json.dumps(SOURCES.get()),))
 
 
