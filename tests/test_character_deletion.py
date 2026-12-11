@@ -149,15 +149,15 @@ def test_unknown_schema_blocks_without_partial_delete(database,change):
     assert execute('SELECT count(*) FROM character_tombstones',fetch=True)==[(0,)]
 
 
-def test_group_payload_exact_identity_and_unknown_payload(database):
+def test_private_job_exact_identity_and_unknown_payload(database):
     from character_deletion import PurgeBlocked
-    from memory_jobs import enqueue_group_extraction
+    from memory_jobs import enqueue_private_extraction
     seed_char();seed_char('Gojo');seed_char('other')
-    deleted=enqueue_group_extraction('u1','secret','transcript',[{'id':'gojo','name':'same'},{'id':'other','name':'same'}])
-    keep=enqueue_group_extraction('u1','keep','transcript',[{'id':'Gojo','name':'same'}])
+    enqueue_private_extraction('u1','secret','reply','gojo')
+    keep=enqueue_private_extraction('u1','keep','reply','Gojo')
     purge()
     assert execute('SELECT id FROM memory_jobs',fetch=True)==[(keep,)]
-    # Simulate unreadable historical row predating the installed guard.
+    # A leftover group row is no longer a known shape, so purge stops.
     execute('ALTER TABLE memory_jobs DISABLE TRIGGER gojo_character_row_guard')
     execute("INSERT INTO memory_jobs (kind,user_id,extra_json) VALUES ('group','u1','broken')")
     execute('ALTER TABLE memory_jobs ENABLE TRIGGER gojo_character_row_guard')
@@ -225,20 +225,22 @@ def test_late_shared_projection_and_other_side_effects_blocked(database):
     assert execute('SELECT count(*) FROM tasks',fetch=True)==[(1,)]
 
 
-def test_running_group_worker_llm_result_cannot_project_after_delete(database,monkeypatch):
+def test_running_private_worker_llm_result_cannot_project_after_delete(database,monkeypatch):
     from memory_jobs import _run_job
     import user_memory
     from character_lifecycle import character_work
     seed_char();seed_char('other');entered=threading.Event();release=threading.Event()
     @character_work
-    def fake_extractor(user_id,user_text,round_transcript,members):
+    def fake_extractor(user_id,user_text,assistant_text,character_id='gojo'):
         entered.set();assert release.wait(15)
         execute("INSERT INTO long_memory (user_id,character_id,content) VALUES ('u1','shared','late')")
         return True
-    monkeypatch.setattr(user_memory,'extract_and_save_group_memory',fake_extractor)
-    payload=json.dumps({'round_transcript':'private','members':[{'id':'gojo','name':'same'},{'id':'other','name':'same'}]})
-    job=execute("INSERT INTO memory_jobs (kind,user_id,extra_json,status) VALUES ('group','u1',%s,'running') RETURNING id",(payload,),fetch=True)[0][0]
-    row=(job,'group','u1',None,'secret',None,payload,1)
+    monkeypatch.setattr(user_memory,'extract_and_save_memory',fake_extractor)
+    job=execute(
+        '''INSERT INTO memory_jobs (kind,user_id,character_id,user_text,assistant_text,status)
+           VALUES ('private','u_owner','gojo','secret','reply','running') RETURNING id''',
+        fetch=True)[0][0]
+    row=(job,'private','u_owner','gojo','secret','reply',None,1)
     with ThreadPoolExecutor() as pool:
         running=pool.submit(_run_job,row);assert entered.wait(10);purge();release.set();running.result(timeout=15)
     assert execute('SELECT count(*) FROM memory_jobs',fetch=True)==[(0,)]
