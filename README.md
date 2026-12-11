@@ -7,9 +7,9 @@
 自托管见 `deploy/docker-compose.yml`，前面是 Caddy：
 
 - **PostgreSQL 18** 存全部数据。
-- **app** 只接请求（`RUN_BACKGROUND_JOBS=0`）。限流记在这个进程的内存里。换成共享存储之前不能开多个 Web 进程：不要给 uvicorn 加 `--workers`，也不要设置 `WEB_CONCURRENCY`。共享存储可以直接用 PostgreSQL，不一定要上 Redis。正式开放注册前必须做。
+- **app** 只接请求（`RUN_BACKGROUND_JOBS=0`）。限流记在这个进程的内存里。Dockerfile 里 uvicorn 是 `--workers 1`。换成共享存储之前不能开多个 Web 进程，也不要设置 `WEB_CONCURRENCY`。共享存储可以直接用 PostgreSQL，不一定要上 Redis。正式开放注册前必须做。
 - **worker** 只能有一个，跑日记、主动消息和 memory_jobs。
-- **Caddy** 反代到 app。`/chat/stream` 是 SSE，`text/event-stream` 不压缩，响应会马上转发。app 容器不映射端口，只能从 Caddy 进来。以后如果在 Caddy 前面再加 CDN，要在 Caddy 里配置 `trusted_proxies`，否则后端会把 CDN 的地址当成客户端。
+- **Caddy** 反代到 app，固定地址 `172.30.0.2`。后端只相信这一跳送来的 `X-Forwarded-For`。`/chat/stream` 是 SSE，`text/event-stream` 不压缩，响应会马上转发。app 和数据库都不映射端口，只能从 Caddy 的 80/443 进来。以后如果在 Caddy 前面再加 CDN，要在 Caddy 里配置 `trusted_proxies`，否则后端会把 CDN 的地址当成客户端。
 
 公开版域名示例是 `core.dreamlightgj.com`。部署步骤在 `deploy/RUNBOOK.md`。
 

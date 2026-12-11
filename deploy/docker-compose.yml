@@ -17,6 +17,8 @@ services:
       db:
         condition: service_healthy
     # 不映射端口。外面只走 caddy 的 80/443。
+    networks:
+      - internal
 
   # worker 只能有一个实例。不要 scale、不要 replicas、不要再复制一份这个服务。
   # 多开会把日记、主动消息和 memory_jobs 各跑一遍，重复调用 LLM。
@@ -34,6 +36,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
     # 不映射端口。
+    networks:
+      - internal
 
   db:
     image: postgres:18-alpine
@@ -51,6 +55,8 @@ services:
       retries: 20
       start_period: 20s
     # 不映射 5432。
+    networks:
+      - internal
 
   caddy:
     image: caddy:2-alpine
@@ -58,6 +64,9 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    networks:
+      internal:
+        ipv4_address: 172.30.0.2
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN}
     volumes:
@@ -69,3 +78,10 @@ volumes:
   pg_data:
   caddy_data:
   caddy_config:
+
+# 本机网卡没有 172.30。Caddy 固定 .2，后端只信任这一台。
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

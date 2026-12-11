@@ -21,7 +21,9 @@
 	}
 
 	# 非流式接口要等模型整段写完才返回。读写和响应头都放到 300 秒。
+	# 覆盖客户端自己带的 X-Forwarded-For，只留下 Caddy 看到的那一跳。
 	reverse_proxy app:8080 {
+		header_up X-Forwarded-For {remote_host}
 		transport http {
 			response_header_timeout 300s
 			read_timeout 300s

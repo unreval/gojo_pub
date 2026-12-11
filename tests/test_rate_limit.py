@@ -352,9 +352,10 @@ def test_long_window_refills_gradually_and_survives_sweep(monkeypatch):
     assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is False
 
 
-def test_client_ip_trusts_proxy_only(monkeypatch):
+def test_client_ip_trusts_only_caddy(monkeypatch):
     from client_ip import DEFAULT_CIDRS, client_ip
-    monkeypatch.setenv('TRUSTED_PROXY_CIDRS', DEFAULT_CIDRS)
+    monkeypatch.delenv('TRUSTED_PROXY_CIDRS', raising=False)
+    assert DEFAULT_CIDRS == '172.30.0.2/32'
 
     class Client:
         def __init__(self, host):
@@ -365,9 +366,25 @@ def test_client_ip_trusts_proxy_only(monkeypatch):
             self.client = Client(host)
             self.headers = {'x-forwarded-for': forwarded} if forwarded else {}
 
-    assert client_ip(Req('testclient', '1.2.3.4')) == 'testclient'
+    assert client_ip(Req('172.30.0.2', '203.0.113.8')) == '203.0.113.8'
+    assert client_ip(Req('172.30.0.5', '203.0.113.8')) == '172.30.0.5'
+    assert client_ip(Req('10.1.2.3', '203.0.113.9')) == '10.1.2.3'
     assert client_ip(Req('8.8.8.8', '1.2.3.4')) == '8.8.8.8'
-    assert client_ip(Req('172.17.0.2', '203.0.113.8, 10.0.0.1')) == '203.0.113.8'
+    assert client_ip(Req('testclient', '1.2.3.4')) == 'testclient'
+
+
+def test_compose_publishes_only_caddy():
+    import re
+    root = Path(__file__).resolve().parents[1]
+    compose = (root / 'deploy' / 'docker-compose.yml').read_text(encoding='utf-8')
+    dockerfile = (root / 'Dockerfile').read_text(encoding='utf-8')
+    caddy = (root / 'deploy' / 'Caddyfile').read_text(encoding='utf-8')
+    assert '172.30.0.0/24' in compose
+    assert '172.30.0.2' in compose
+    published = re.findall(r'-\s*"(\d+):(\d+)"', compose)
+    assert published == [('80', '80'), ('443', '443')]
+    assert '--no-proxy-headers' in dockerfile and '--workers", "1"' in dockerfile
+    assert 'header_up X-Forwarded-For {remote_host}' in caddy
 
 
 def test_docs_off_and_cors(database, monkeypatch):
