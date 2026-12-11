@@ -43,7 +43,7 @@ ROWS = [
     ('POST', '/chat/text', 'body user_id，缺省 default', '登录', '请求线程取 user.id；get_owned_character'),
     ('POST', '/chat/stream', 'body user_id，缺省 default', '登录', 'SSE。请求线程取出 user.id 再交给工作线程，工作线程不读请求'),
     ('POST', '/chat/proactive', 'body user_id，缺省 default', '登录', 'get_owned_character'),
-    ('POST', '/chat/image', 'body user_id，缺省 default', '登录', 'get_owned_character；image_base64 超过 6000000 字符返回 413'),
+    ('POST', '/chat/image', 'body user_id，缺省 default', '登录', 'get_owned_character；image_base64 或 images[] 单张或合计超过 6000000 字符返回 413'),
     ('POST', '/tts/resynth', 'body 里的角色和文本', '登录', 'get_owned_character'),
     ('GET', '/rag/status', '无', '管理员', '只返回系统状态和计数，不返回记忆正文'),
     ('POST', '/rag/backfill', '无', '管理员', '只返回处理计数，不返回其他用户的正文'),
@@ -56,7 +56,7 @@ ROWS = [
     ('POST', '/diary/user/{diary_id}/password', 'body user_id', '登录', 'WHERE id AND user_id'),
     ('GET', '/diary/book/{owner}', 'path owner；query user_id', '登录', 'owner 为角色时 get_owned_character；owner 为 user 时只看自己的'),
     ('PUT', '/diary/book/{owner}', 'body user_id', '登录', '同上'),
-    ('POST', '/diary/catch_up', '无，内部写死 TARGET_USER', '管理员', '只作用于管理员自己的角色，或只返回计数'),
+    ('POST', '/diary/catch_up', 'Authorization 令牌', '管理员', '只作用于管理员自己的角色；没有 character_id 就不写'),
     ('POST', '/diary/char/{character_id}/write_now', 'body/query user_id', '管理员', 'get_owned_character，只写管理员自己的日记'),
     ('POST', '/diary/peek_now', 'body/query user_id', '管理员', '只偷看管理员自己的日记'),
     ('GET', '/memories', 'query user_id，缺省 default', '登录', '只返回当前用户的短期和长期记忆'),
@@ -92,7 +92,7 @@ ROWS = [
     ('GET', '/characters_all', '无', '登录', '只返回自己的角色'),
     ('GET', '/config/status', '无', '管理员', '只返回配没配和数据库通不通，不返回密钥和其他用户的数据'),
     ('GET', '/settings', '无', '管理员', '密钥打码，并返回 <KEY>_CONFIGURED'),
-    ('PUT', '/settings', '无', '管理员', '打码值不覆盖；*_BASE_URL 必须是 https 且主机在白名单'),
+    ('PUT', '/settings', '无', '管理员', '打码值不覆盖；*_BASE_URL 空字符串恢复默认，非空必须是 https 且主机在白名单'),
     ('GET', '/courses', 'query user_id', '登录', '只列出当前用户的课'),
     ('POST', '/courses', 'body user_id', '登录', '写入当前用户'),
     ('GET', '/courses/week', 'query user_id', '登录', '只排当前用户的课'),
@@ -119,8 +119,8 @@ AUDIT = '''
 | 入口 | user_id 从哪来 | character_id 从哪来 | 执行前的核对 |
 |---|---|---|---|
 | `backend/worker.py` | 自己没有。调用 `init_all()` 和 `start_background_jobs()` | 同上 | 不读私人数据 |
-| `diary_scheduler._tick` | 写死的 `TARGET_USER` | `list_characters()` 的全部角色，逐个核对 | `user_is_active` 为假则整轮返回；账号有效时对不上主人就跳过该角色 |
-| `diary_scheduler.catch_up` | 参数，缺省仍是 `TARGET_USER` | 参数，缺省 `DIARY_CHARACTER` | 入口先核对 |
+| `diary_scheduler._tick` | 最近 `DIARY_ACTIVE_DAYS` 天 `short_memory` 里的用户 | 同一行的角色。一轮最多写 `DIARY_MAX_PER_TICK` 篇 | 停用或主人对不上就跳过该组合 |
+| `diary_scheduler.catch_up` | 管理员自己的用户 id | 请求里的角色；空则不写 | 入口先核对 |
 | `diary_engine.generate_char_diary` / `peek_user_diary` | 调用方传入 | 调用方传入 | 入口核对主人，账号停用则返回。写入在 `@character_work` 里 |
 | `proactive_scheduler` 承诺 | `proactive_promise` 行上的 `user_id` | 同一行的 `character_id` | `_speak` 核对主人，账号停用则跳过 |
 | `proactive_scheduler` 日程提醒 | `tasks` 行上的 `user_id` | `_pick_character_for`：该用户最近一条 `short_memory` 的角色，且 `owner_id` 必须是他；找不到就跳过 | `_speak` 核对主人，账号停用则跳过 |
@@ -161,7 +161,7 @@ AUDIT = '''
 
 - `config._cache`：全服 settings，纯配置，可以共用。
 - `memory_search._CACHE` / `_MATRIX`：按表缓存向量，键只有行 id，装的是最近 `CACHE_MAX` 条。见待决定 7。检索先筛候选再排序，缓存里的别人的向量不会被当成命中文本返回。
-- `user_memory._char_names_cache`：全服角色名，用作提取时的违禁词。见待决定 11。
+- `user_memory._char_names_cache`：按 `user_id` 分开的角色名，只用作该用户记忆提取的违禁词。
 - `ai_client._clients`：按 key 和 base_url 复用的 HTTP 客户端，不含用户正文。
 - Anthropic 的 prompt 缓存按内容匹配。不同用户的 system 内容不同，不会串。
 
@@ -177,7 +177,7 @@ AUDIT = '''
 8. 已决定：维持。`tasks`、`accounts`、`accounting_records`、`period_records`、`user_stats`、`push_token` 只按 `user_id` 隔离，不加 `character_id`。
 9. 已决定并实现。拼 prompt 时找不到角色就抛 `CharacterMissing`。聊天接口返回 404。写日记、事件日记、留言反应和记忆提取跳过并记日志，不用默认人设，也不用角色 id 充当名字。
 10. 已决定：本阶段不做去重。以后若做，键里必须带上 `user_id` 和 `character_id`。
-11. `_char_names_cache` 是全服角色名，会写进记忆提取的提示词当违禁词。建议：缓存键加上 `user_id`，只取该用户自己的角色名。本步不改，避免提取结果跟着变。
+11. 已决定并实现。违禁词只取当前用户自己的角色名，缓存按用户分开。
 '''
 
 
