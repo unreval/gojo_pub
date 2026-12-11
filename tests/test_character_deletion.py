@@ -337,10 +337,10 @@ def test_cache_epoch_invalidates_another_process(database):
     def reader():
         try:
             m.invalidate_cache();u._char_names_cache=None
-            m._load_cache('long_memory');u._all_character_names()
+            m._load_cache('long_memory');u._character_names_for('u_owner')
             child.send(rid in m._CACHE['long_memory']);child.recv()
             m._load_cache('long_memory')
-            child.send((rid in m._CACHE['long_memory'],u._all_character_names()))
+            child.send((rid in m._CACHE['long_memory'],u._character_names_for('u_owner')))
         finally:child.close()
     process=multiprocessing.get_context('fork').Process(target=reader);process.start()
     try:

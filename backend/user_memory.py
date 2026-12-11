@@ -49,28 +49,27 @@ SHORT_MEMORY_MAX   = 40   # ★ 20→40:聊得多时 20 条只能覆盖两三小
 # ★ 跨角色共享的"用户事实"桶。
 SHARED_CHARACTER_ID = 'shared'
 
-# 全部角色名缓存（做违禁词用，启动后第一次用时查一次库）
-_char_names_cache = None
+# 违禁词用的角色名，按用户分开。删角色后整表作废。
+_char_names_cache = {}
 _char_names_epoch = None
 
 
-def _all_character_names():
-    """返回库里所有角色的名字列表（含常见简称），用作用户事实的违禁词。
-    ★ 以后加新角色不用再手动改违禁词列表了。"""
+def _character_names_for(user_id):
+    """只返回这个用户自己的角色名（含常见简称），用作用户事实的违禁词。"""
     global _char_names_cache, _char_names_epoch
     from character_lifecycle import deletion_epoch
     epoch = deletion_epoch()
-    if _char_names_epoch != epoch:
-        _char_names_cache = None
+    if not isinstance(_char_names_cache, dict) or _char_names_epoch != epoch:
+        _char_names_cache = {}
         _char_names_epoch = epoch
-    if _char_names_cache is not None:
-        return _char_names_cache
+    if user_id in _char_names_cache:
+        return _char_names_cache[user_id]
     names = []
     try:
         conn = get_conn()
         try:
             cur = conn.cursor()
-            cur.execute('SELECT name FROM characters')
+            cur.execute('SELECT name FROM characters WHERE owner_id = %s', (user_id,))
             rows = cur.fetchall()
             cur.close()
             conn.close()
@@ -85,8 +84,9 @@ def _all_character_names():
             conn.close()
     except Exception as e:
         print(f'[memory] 读取角色名失败：{e}')
-    _char_names_cache = list(dict.fromkeys(names))  # 去重保序
-    return _char_names_cache
+    names = list(dict.fromkeys(names))  # 去重保序
+    _char_names_cache[user_id] = names
+    return names
 
 
 # ────────── 短期记忆 ──────────
@@ -874,7 +874,7 @@ def extract_and_save_memory(user_id, user_text, assistant_text, character_id=DEF
                 f'{listed}'
             )
 
-        char_names = _all_character_names()
+        char_names = _character_names_for(user_id)
         from characters import get_character
         char = get_character(character_id)
         if not char:
