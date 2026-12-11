@@ -1,11 +1,10 @@
 from character_lifecycle import character_work
 """用户记忆相关路由（★ 记忆列表 / 重分类均包含 shared 共享桶）"""
-import anthropic
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from ai_client import anthropic_create
-from config import ANTHROPIC_KEY, DEFAULT_CHARACTER_ID
+from config import DEFAULT_CHARACTER_ID
 from db import get_conn
 from user_memory import (
     get_short_memory, get_long_memory, get_chat_days,
@@ -14,7 +13,6 @@ from user_memory import (
 )
 
 router = APIRouter()
-claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
 @router.get('/memories')

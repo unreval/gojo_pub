@@ -17,7 +17,8 @@ import time
 import random
 from character_lifecycle import character_work
 from datetime import datetime
-from config import CN_TZ, MODEL_JP_AUX
+import config
+from config import CN_TZ
 
 import db_diary
 import diary_engine
@@ -138,9 +139,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 
     revisit_count: 第几次追加反应(0=首次,1=第一次追加,...)
     """
-    import anthropic
-    from ai_client import anthropic_create
-    from config import ANTHROPIC_KEY
+    from ai_client import create_chat
     from characters import get_character
     from user_memory import get_short_memory, get_bond_memories, save_short_memory, save_bond_memory
     from character_relations import get_relations_text
@@ -221,10 +220,8 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 如果反应完还是气不过 → 上面 jp/zh/emotion 照给,同时 still_bothering=true, revisit_after_hours=数字, revisit_context="..."'''
 
     try:
-        claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
-        _resp, raw = anthropic_create(
-            claude_client,
-            model=MODEL_JP_AUX,
+        raw, _usage = create_chat(
+            model=config.get_setting('MODEL_JP_AUX'),
             max_tokens=800,
             messages=[{'role': 'user', 'content': prompt}],
         )

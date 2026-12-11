@@ -2,12 +2,12 @@
 insights 用五条悟的人设,但显式跳过用户长短期记忆表,只喂财务摘要。
 """
 import json
-import anthropic
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from ai_client import anthropic_create
-from config import ANTHROPIC_KEY, DEFAULT_CHARACTER_ID, MODEL_JP_AUX
+import config
+from ai_client import create_chat
+from config import DEFAULT_CHARACTER_ID
 from accounting import (
     list_accounts, create_account, update_account, delete_account,
     list_records, create_record, delete_record, create_transfer,
@@ -17,7 +17,6 @@ from characters import get_character, retrieve_character_memory
 from utils import extract_json
 
 router = APIRouter()
-claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
 
 
 # ══════════════════════════════════════════════
@@ -204,9 +203,8 @@ def get_insights(user_id: str = 'default',
     text_jp, text_zh = '', ''
     for attempt in range(3):
         try:
-            _resp, raw = anthropic_create(
-                claude_client,
-                model=MODEL_JP_AUX,
+            raw, _usage = create_chat(
+                model=config.get_setting('MODEL_JP_AUX'),
                 max_tokens=800,
                 system=system_prompt,
                 messages=[{'role': 'user', 'content': user_prompt}],
