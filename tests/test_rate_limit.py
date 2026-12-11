@@ -252,6 +252,25 @@ def test_image_too_large_is_413(database, monkeypatch):
     assert ok.status_code == 200, ok.text
 
 
+def test_images_array_over_cap_is_413(database, monkeypatch):
+    import route_image
+    monkeypatch.setattr(route_image, 'anthropic_create', lambda *a, **k: (_ for _ in ()).throw(AssertionError('model')))
+    token, _uid = _user('img_many')
+    client = _chat_app()
+    headers = {'Authorization': 'Bearer ' + token}
+    cid = _character(client, token)
+    one = client.post('/chat/image', json={
+        'character_id': cid,
+        'images': [{'data': 'a' * 6_000_001}],
+    }, headers=headers)
+    assert one.status_code == 413
+    both = client.post('/chat/image', json={
+        'character_id': cid,
+        'images': [{'data': 'a' * 3_000_001}, {'data': 'b' * 3_000_001}],
+    }, headers=headers)
+    assert both.status_code == 413
+
+
 def test_tts_bucket(database, monkeypatch):
     import config
     import rate_limit

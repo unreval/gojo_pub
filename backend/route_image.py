@@ -138,10 +138,15 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     raw_images = data.get('images')
     images = []
     if isinstance(raw_images, list) and raw_images:
+        total = 0
         for it in raw_images[:6]:
-            d = (it or {}).get('data')
-            if d:
-                images.append({'data': d, 'media_type': it.get('media_type') or 'image/jpeg'})
+            d = (it or {}).get('data') if isinstance(it, dict) else ''
+            if not isinstance(d, str) or not d:
+                continue
+            total += len(d)
+            if len(d) > 6_000_000 or total > 6_000_000:
+                return JSONResponse({'error': 'image too large'}, status_code=413)
+            images.append({'data': d, 'media_type': it.get('media_type') or 'image/jpeg'})
     elif image_b64:
         images.append({'data': image_b64, 'media_type': media_type})
 
