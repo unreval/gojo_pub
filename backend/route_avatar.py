@@ -65,28 +65,3 @@ def clear_character_avatar(character_id: str, user: auth.User = Depends(auth.cur
         return JSONResponse({'ok': True, 'id': character_id})
     finally:
         conn.close()
-
-
-@router.put('/group/{gid}/avatar')
-def set_group_avatar(gid: int, data: dict):
-    """群头像，同样机制（前端以后想做群头像时直接可用）。"""
-    avatar_url = (data.get('avatar_url') or '').strip()
-    if not avatar_url:
-        return JSONResponse({'error': 'avatar_url 必填'}, status_code=400)
-    if len(avatar_url) > MAX_AVATAR_LEN:
-        return JSONResponse({'error': '图片太大，请压缩后再传'}, status_code=413)
-
-    conn = get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute('UPDATE groups SET avatar_url = %s WHERE id = %s RETURNING id',
-                (avatar_url, gid))
-        row = cur.fetchone()
-        conn.commit()
-        cur.close()
-        conn.close()
-        if not row:
-            return JSONResponse({'error': 'group not found'}, status_code=404)
-        return JSONResponse({'ok': True, 'id': gid})
-    finally:
-        conn.close()

@@ -49,7 +49,7 @@ def mark_read(data: dict, user: auth.User = Depends(auth.current_user)):
 
 
 @router.post('/proactive/report_now')
-def report_now(data: dict, user: auth.User = Depends(auth.current_user)):
+def report_now(data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻生成一条任务汇报，不等约定时间。"""
     character_id = data.get('character_id') or ''
     if not get_owned_character(character_id, user.id):

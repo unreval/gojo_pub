@@ -34,6 +34,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 import config
+from net_guard import check_base_url, guarded_post
 
 DEFAULT_DEEPSEEK_BASE = 'https://api.deepseek.com'
 TIMEOUT = 60
@@ -54,15 +55,22 @@ def http():
 
 
 def anthropic_client(api_key, base_url=None):
-    key = (api_key, base_url or '')
+    target = (base_url or 'https://api.anthropic.com').strip()
+    check_base_url(target)
+    key = (api_key, target)
     client = _clients.get(key)
     if client is None:
         with _clients_lock:
             client = _clients.get(key)
             if client is None:
-                kwargs = {'api_key': api_key, 'timeout': TIMEOUT}
+                import httpx2
+                kwargs = {
+                    'api_key': api_key,
+                    'timeout': TIMEOUT,
+                    'http_client': httpx2.Client(follow_redirects=False, timeout=TIMEOUT),
+                }
                 if base_url:
-                    kwargs['base_url'] = base_url
+                    kwargs['base_url'] = target
                 client = anthropic.Anthropic(**kwargs)
                 _clients[key] = client
     return client
@@ -232,8 +240,7 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
 
     # ★ base_url 必须带协议
     base_url = _clean('DEEPSEEK_BASE_URL', DEFAULT_DEEPSEEK_BASE)
-    if not base_url.startswith('http'):
-        base_url = DEFAULT_DEEPSEEK_BASE
+    check_base_url(base_url)
 
     payload_messages = []
     if system:
@@ -259,11 +266,11 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
         'Content-Type': 'application/json',
     }
     try:
-        resp = _http.post(url, headers=headers, json=payload, timeout=TIMEOUT)
+        resp = guarded_post(_http, url, headers=headers, json=payload, timeout=TIMEOUT)
         if (resp.status_code == 400 and payload.get('thinking')
                 and 'thinking' in (resp.text or '').lower()):
             payload.pop('thinking', None)
-            resp = _http.post(url, headers=headers, json=payload, timeout=TIMEOUT)
+            resp = guarded_post(_http, url, headers=headers, json=payload, timeout=TIMEOUT)
     except requests.RequestException as e:
         raise RuntimeError(f'DeepSeek 网络异常: {e}')
 
@@ -391,8 +398,7 @@ def _stream_openai(model, messages, system, max_tokens):
     if not api_key:
         raise RuntimeError('DEEPSEEK_KEY 未配置,无法调用 DeepSeek')
     base_url = _clean('DEEPSEEK_BASE_URL', DEFAULT_DEEPSEEK_BASE)
-    if not base_url.startswith('http'):
-        base_url = DEFAULT_DEEPSEEK_BASE
+    check_base_url(base_url)
     payload = {
         'model': model,
         'messages': ([{'role': 'system', 'content': flatten_system(system)}] if system else [])
@@ -400,10 +406,10 @@ def _stream_openai(model, messages, system, max_tokens):
         'max_tokens': max_tokens,
         'stream': True,
     }
-    resp = _http.post(f'{base_url.rstrip("/")}/chat/completions',
-                      headers={'Authorization': f'Bearer {api_key}',
-                               'Content-Type': 'application/json'},
-                      json=payload, stream=True, timeout=TIMEOUT)
+    resp = guarded_post(_http, f'{base_url.rstrip("/")}/chat/completions',
+                        headers={'Authorization': f'Bearer {api_key}',
+                                 'Content-Type': 'application/json'},
+                        json=payload, stream=True, timeout=TIMEOUT)
     try:
         if resp.status_code != 200:
             raise RuntimeError(f'中转 API 流式请求失败 (status={resp.status_code}, '

@@ -166,7 +166,7 @@ def rename_book(owner: str, data: dict, user: auth.User = Depends(auth.current_u
 # ─────────── 补偿 & 调试 ───────────
 
 @router.post('/diary/catch_up')
-def catch_up(data: dict, user: auth.User = Depends(auth.current_user)):
+def catch_up(data: dict, user: auth.User = Depends(auth.require_admin)):
     character_id = data.get('character_id') or ''
     if character_id and not get_owned_character(character_id, user.id):
         return _missing()
@@ -175,7 +175,7 @@ def catch_up(data: dict, user: auth.User = Depends(auth.current_user)):
 
 
 @router.post('/diary/char/{character_id}/write_now')
-def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.current_user)):
+def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻让他写一篇。"""
     if not get_owned_character(character_id, user.id):
         return _missing()
@@ -187,7 +187,7 @@ def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.curr
 
 
 @router.post('/diary/peek_now')
-def peek_now(data: dict, user: auth.User = Depends(auth.current_user)):
+def peek_now(data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻让他偷看一次你的日记。"""
     character_id = data.get('character_id') or ''
     if not get_owned_character(character_id, user.id):

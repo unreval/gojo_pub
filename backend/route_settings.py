@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 import auth
 import config
 from db import get_conn
+from net_guard import UrlRejected, check_base_url
 
 router = APIRouter()
 
@@ -48,16 +49,20 @@ def _mask(v: str) -> str:
 
 
 @router.get('/settings')
-def get_settings(user: auth.User = Depends(auth.current_user)):
+def get_settings(user: auth.User = Depends(auth.require_admin)):
     out = {}
     for key in ALLOWED:
-        v = config.get_setting(key)
-        out[key] = _mask(v) if key in SECRETS else v
+        v = config.get_setting(key) or ''
+        if key in SECRETS:
+            out[key] = _mask(v)
+            out[key + '_CONFIGURED'] = bool(v)
+        else:
+            out[key] = v
     return JSONResponse(out)
 
 
 @router.put('/settings')
-def update_settings(data: dict, user: auth.User = Depends(auth.current_user)):
+def update_settings(data: dict, user: auth.User = Depends(auth.require_admin)):
     updated, rejected = [], []
     conn = get_conn()
     try:
@@ -70,6 +75,12 @@ def update_settings(data: dict, user: auth.User = Depends(auth.current_user)):
             sval = '' if value is None else str(value)
             if key in SECRETS and '****' in sval:
                 continue
+            if key.endswith('_BASE_URL'):
+                try:
+                    sval = check_base_url(sval)
+                except UrlRejected:
+                    rejected.append(key)
+                    continue
             cur.execute(
             '''INSERT INTO settings (key, value) VALUES (%s, %s)
                ON CONFLICT (key) DO UPDATE SET

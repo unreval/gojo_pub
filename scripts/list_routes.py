@@ -34,13 +34,12 @@ ROWS = [
     ('PUT', '/character_memory/{mem_id}', 'path 的记忆 id', '登录', '记忆所属角色必须属于当前用户，否则 404'),
     ('DELETE', '/character_memory/{mem_id}', 'path 的记忆 id', '登录', '同上'),
     ('POST', '/character_memory/test_recall', 'body character_id', '登录', '只召回当前用户自己的角色'),
-    ('GET', '/character-deletion/capabilities', '无', '管理员或删除凭证', '只返回协议版本和服务器 id，不含私人内容'),
-    ('POST', '/characters/{character_id}/permanent-deletion', '请求头 X-Character-Delete-Key', '管理员或删除凭证', '现有全服清除。凭证只留在服务器环境变量'),
-    ('GET', '/character-deletions/{operation_id}', '请求头 X-Character-Delete-Key', '管理员或删除凭证', '只返回这次操作的回执'),
+    ('GET', '/character-deletion/capabilities', '管理员令牌或 X-Character-Delete-Key', '管理员或删除凭证', '只返回协议版本和服务器 id，不含私人内容'),
+    ('POST', '/characters/{character_id}/permanent-deletion', '管理员令牌或 X-Character-Delete-Key', '管理员或删除凭证', '现有全服清除。凭证只留在服务器环境变量'),
+    ('GET', '/character-deletions/{operation_id}', '管理员令牌或 X-Character-Delete-Key', '管理员或删除凭证', '只返回这次操作的回执'),
     ('GET', '/characters/{character_id}/deletion-state', 'path 的角色 id', '登录', '角色还在则必须属于当前用户；已删除的墓碑不向其他用户泄露'),
     ('PUT', '/characters/{character_id}/avatar', 'path 的角色 id', '登录', 'get_owned_character'),
     ('DELETE', '/characters/{character_id}/avatar', 'path 的角色 id', '登录', 'get_owned_character'),
-    ('PUT', '/group/{gid}/avatar', 'path 的 gid', '删除', 'S5 删除。前端没有调用'),
     ('POST', '/chat/text', 'body user_id，缺省 default', '登录', '请求线程取 user.id；get_owned_character'),
     ('POST', '/chat/stream', 'body user_id，缺省 default', '登录', 'SSE。请求线程取出 user.id 再交给工作线程，工作线程不读请求'),
     ('POST', '/chat/proactive', 'body user_id，缺省 default', '登录', 'get_owned_character'),
@@ -171,7 +170,7 @@ AUDIT = '''
 ## 待决定（说明没覆盖，或和说明冲突）
 
 1. `create-admin` 的参数里没有密码，但 `users.password_hash` 是 NOT NULL。建议：生成随机密码，只在命令输出里打印一次，和邀请码一样。不额外增加 `--password`，以免和写明的命令行不一致。S1 已按这个建议实现。
-2. “每个业务 router 都 `Depends(current_user)`”和“永久删除仍接受 `X-Character-Delete-Key`”冲突。建议：`permanent-deletion` 和删除回执不套登录依赖，改为管理员令牌或删除凭证二选一。只拿凭证、没有登录态的现有调用方式继续有效。S3 已按这个建议实现；管理员令牌二选一留到 S5。
+2. “每个业务 router 都 `Depends(current_user)`”和“永久删除仍接受 `X-Character-Delete-Key`”冲突。建议：`permanent-deletion`、删除回执和 capabilities 不套登录依赖，改为管理员令牌或删除凭证二选一。只拿凭证、没有登录态的现有调用方式继续有效。S5 已按这个建议实现。
 3. `GET /characters/{id}/deletion-state` 说明没写。墓碑表没有 owner。建议：角色还在时必须是主人；只剩墓碑时不向普通用户返回，避免枚举已删除 id。S3 已按这个建议实现：角色还在且属于当前用户才返回 `deleted: false`，其余 404。
 4. `proactive_scheduler._pick_character_for` 查的是不存在的 `chat_history`。建议：改为该用户最近一条 `short_memory` 的角色，并且 `owner_id` 必须是他；对不上就跳过。这不改变召回排序，只是不再把提醒安到一个全局默认角色上。`_speak` 已经会在主人对不上时跳过，选角本身本步没改。
 5. `POST /auth/password` 没写请求字段名。S1 用 `old_password` 和 `new_password`。

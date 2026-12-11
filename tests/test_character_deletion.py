@@ -385,7 +385,12 @@ def test_missing_admin_configuration_fails_closed(database,monkeypatch):
     from route_character_deletion import router
     monkeypatch.delenv('CHARACTER_DELETE_ADMIN_KEY')
     app=FastAPI();app.include_router(router);client=TestClient(app)
-    assert client.get('/character-deletion/capabilities').json()['admin_configured'] is False
+    assert client.get('/character-deletion/capabilities').status_code==503
+    import auth
+    password = auth.create_admin('cap_admin')
+    token = auth.login('cap_admin', password)['token']
+    seen = client.get('/character-deletion/capabilities', headers={'Authorization': 'Bearer '+token})
+    assert seen.status_code==200 and seen.json()['admin_configured'] is False
     assert client.post('/characters/gojo/permanent-deletion',json={'operation_id':str(uuid.uuid4()),'confirmed_character_id':'gojo','confirm_all_users':True}).status_code==503
 
 

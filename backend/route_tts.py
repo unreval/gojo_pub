@@ -57,7 +57,7 @@ def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
 
 
 @router.get('/rag/status')
-def rag_status(user: auth.User = Depends(auth.current_user)):
+def rag_status(user: auth.User = Depends(auth.require_admin)):
     return JSONResponse({
         'use_rag': memory_search._use_rag(),
         'vector_ready': memory_search.is_vector_ready(),
@@ -69,6 +69,6 @@ def rag_status(user: auth.User = Depends(auth.current_user)):
 
 
 @router.post('/rag/backfill')
-def rag_backfill(data: dict = None, user: auth.User = Depends(auth.current_user)):
+def rag_backfill(data: dict = None, user: auth.User = Depends(auth.require_admin)):
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

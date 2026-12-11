@@ -98,7 +98,8 @@ def fish_tts(text: str, emotion: str = '平静', voice_id: str = None) -> bytes:
 
     speed, volume = EMOTION_PROSODY.get(emotion, (1.15, 0))
 
-    response = http().post(
+    from net_guard import guarded_post
+    response = guarded_post(http(),
         'https://api.fish.audio/v1/tts',
         headers={
             'Authorization': f'Bearer {fish_key}',

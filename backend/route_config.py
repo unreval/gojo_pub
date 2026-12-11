@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 @router.get('/config/status')
-def config_status(user: auth.User = Depends(auth.current_user)):
+def config_status(user: auth.User = Depends(auth.require_admin)):
     import config as cfg
 
     def has(*names):
