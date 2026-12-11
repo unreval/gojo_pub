@@ -1,82 +1,30 @@
 # Gojo Simple
 
-一个可自定义人设的 AI 聊天陪伴 App，从 [gojo_backend](https://github.com/unreval/gojo_backend) 精简改造而来。
+可自定义人设的 AI 聊天陪伴。手机端是 React Native / Expo，后端是 FastAPI。
 
-**架构和完整版一致**：React Native + Expo 手机 App + FastAPI 后端。
+## 架构
 
-## 相比完整版的改动
+自托管见 `deploy/docker-compose.yml`，前面是 Caddy：
 
-| 完整版 | Simple 版 |
-|---|---|
-| 五条悟 / 夏油杰 硬编码人设 | ✅ **模板化**：用户自己写 `CHARACTER_PROMPT` |
-| 只支持 Claude | ✅ **Claude + DeepSeek** 双 provider，配置切换 |
-| PostgreSQL | ✅ SQLite（开箱即用，无需装数据库） |
-| Fish TTS 语音合成 | ❌ 删掉（专注文字聊天） |
-| Groq 语音转文字 | ❌ 删掉 |
-| 群聊功能 | ❌ 删掉 |
-| 睡前故事模块 | ❌ 删掉 |
-| 图片聊天 | ❌ 删掉 |
-| 记忆系统（长期 / 短期 / 角色背景） | 保留最近 12 轮的上下文（简化版） |
-| SERVER_URL 硬编码 `zeabur.app` | ✅ **App 内可配置**（首页 → ⚙️ 设置） |
-| 记账用 AsyncStorage 本地存 | ✅ 走后端 API，多设备一致 |
-| 无日记功能 | ✅ **新增**：日记模块 |
+- **PostgreSQL 18** 存全部数据。
+- **app** 只接请求（`RUN_BACKGROUND_JOBS=0`）。
+- **worker** 只能有一个，跑日记、主动消息和 memory_jobs。
+- **Caddy** 反代到 app。`/chat/stream` 是 SSE，`text/event-stream` 不压缩，响应会马上转发。
 
-保留下来的：
-- **11 种情绪分析**（平静/自信/嘲讽/开心/激动/温柔/认真/疑惑/调皮/悲伤/愤怒）
-- 暗色蓝色主题
-- Expo Router 5 tab 布局
-- 完整的日程管理（分类过滤、DDL、完成状态）
+公开版域名示例是 `core.dreamlightgj.com`。部署步骤在 `deploy/RUNBOOK.md`。
 
-## 目录结构
-
-```
-gojo_simple/
-├── backend/               # FastAPI 后端
-│   ├── gojo_server.py     #   入口（沿用完整版命名）
-│   ├── config.py          #   配置读取（.env / config.json）
-│   ├── db.py              #   SQLite 建表
-│   ├── llm.py             #   双 provider 抽象
-│   ├── prompt.py          #   Prompt 组装
-│   ├── route_chat.py      #   /chat/*
-│   ├── route_diary.py     #   /diary/*
-│   ├── route_tasks.py     #   /tasks/*
-│   ├── route_accounting.py#   /accounting/*
-│   └── tests/             #   pytest 测试
-├── app/                   # React Native / Expo 前端
-│   ├── app/               #   Expo Router pages
-│   │   ├── (tabs)/        #     5 个 tab
-│   │   └── settings.tsx   #     设置页
-│   ├── constants/theme.ts
-│   ├── hooks/
-│   └── components/
-├── run.py                 # 后端启动器
-├── requirements.txt
-├── .env.example           # 配置模板 A
-└── config.example.json    # 配置模板 B
-```
-
-## 快速开始
-
-### 一、启动后端
+本地起后端（和镜像一样，在 `backend/` 里启动，才能 import 同目录模块）：
 
 ```bash
-# 1. 装依赖
 pip install -r requirements.txt
-
-# 2. 填 API key（二选一）
-cp .env.example .env               # 简单场景
-# 或者
-cp config.example.json config.json # 多行 prompt 更好写
-
-# 3. 启动
-python run.py
+# 填 key。本地把 DATABASE_URL 指到本机 Postgres；容器用 deploy/.env.example。
+cd backend
+python gojo_server.py
 ```
 
-看到 `Uvicorn running on http://0.0.0.0:8080` 就 OK。
+`GET /health` 返回 `{"status":"ok","provider":"claude"}`。
 
-访问 `http://localhost:8080/health` 应该返回 `{"status":"ok","provider":"claude"}`。
-
-### 二、启动 App
+App：
 
 ```bash
 cd app
@@ -84,63 +32,53 @@ npm install
 npx expo start
 ```
 
-用 Expo Go 扫码，或按 `a` 开 Android 模拟器 / `i` 开 iOS 模拟器。
+真机在设置里把后端地址改成电脑的局域网地址。
 
-**真机使用**：进 App 首页点右上角 ⚙️ 设置，把 `后端地址` 改成运行电脑的 LAN IP（比如 `http://192.168.1.100:8080`），点"测试连接"确认，再点"保存"。
+## 环境变量
 
-## 配置参考
+App 设置页写入数据库后会盖过同名环境变量。完整列表在 `deploy/.env.example`。
 
-`.env` 或 `config.json` 支持这些字段：
-
-| 字段 | 说明 | 默认值 |
+| 变量 | 说明 | 默认 |
 |---|---|---|
 | `LLM_PROVIDER` | `claude` 或 `deepseek` | `claude` |
-| `ANTHROPIC_API_KEY` | Claude 的 key | 空 |
-| `CLAUDE_MODEL` | Claude 模型 | `claude-sonnet-4-5-20250929` |
-| `DEEPSEEK_API_KEY` | DeepSeek 的 key | 空 |
-| `DEEPSEEK_MODEL` | DeepSeek 模型 | `deepseek-chat` |
-| `CHARACTER_NAME` | 角色名（前端显示用） | `AI助手` |
-| `CHARACTER_PROMPT` | ★ **角色人设**，任意长度 | 通用助手 |
-| `CHARACTER_GREETING` | 首页展示的开场白 | 空 |
-| `PORT` | 后端端口 | `8080` |
+| `ANTHROPIC_KEY` | Claude 或中转的 key。图片接口认这个名字 | 空 |
+| `DEEPSEEK_KEY` | DeepSeek 或中转的 key | 空 |
+| `MODEL_MAIN` | 角色主对话 | `claude-opus-4-6` |
+| `MODEL_JP_AUX` | 日语辅助（点评、留言反应） | `claude-haiku-4-5-20251001` |
+| `MODEL_CN_AUX` | 中文辅助（日记、记忆） | `claude-haiku-4-5-20251001` |
+| `FISH_KEY` | Fish 语音。空则不合成 | 空 |
+| `FISH_CONCURRENCY` | 同时在途的 Fish 请求数，按套餐上限填 | `4` |
+| `WEB_THREADS` | 网页进程线程池。同时进行的长回复超过这个数会排队 | `100` |
+| `DATABASE_URL` | PostgreSQL 连接串 | 空 |
+| `USE_RAG` | `1` 才做向量检索 | `0` |
 
-同时存在时：`config.json` 优先级高于 `.env` 高于系统环境变量。
+## 接口
 
-## API 端点
-
-| 端点 | 方法 | 说明 |
+| 方法 | 路径 | 说明 |
 |---|---|---|
-| `/health` | GET | 健康检查 |
-| `/config` | GET | 前端拉取公开配置（不含密钥） |
-| `/chat/text` | POST | 发消息 |
-| `/chat/history` | GET / DELETE | 拉取 / 清空历史 |
-| `/diary` | GET / POST | 日记列表 / 新建 |
-| `/diary/{id}` | GET / PUT / DELETE | 日记详情 / 更新 / 删除 |
-| `/tasks` | GET / POST | 日程列表 / 新建 |
-| `/tasks/{id}` | PUT / DELETE | 更新 / 删除 |
-| `/accounting` | GET / POST | 记账列表+总计 / 新建 |
-| `/accounting/{id}` | DELETE | 删除记录 |
-| `/accounting/stats` | GET | 分类统计 |
+| GET | `/health` | 健康检查 |
+| POST | `/chat/text` | 发消息。`"tts": false` 时不等语音 |
+| POST | `/chat/stream` | SSE。气泡生成完立即推送，语音并行后再逐条推送 |
+| POST | `/chat/image` | 图片或视频帧 |
+| POST | `/chat/proactive` | 主动开口 |
+| POST | `/tts/resynth` | 补合成某一句 |
+| * | `/characters`、`/character_memory` | 角色和背景记忆 |
+| GET | `/characters_all` | 日记列表用的角色卡片 |
+| GET | `/stats` | 陪伴天数 |
+| * | `/memories`、`/long_memory`、`/bond_memory` | 短期、长期、羁绊记忆 |
+| * | `/diary/*` | 用户日记、角色日记、留言 |
+| * | `/tasks` | 日程 |
+| * | `/accounts`、`/accounting/*` | 记账 |
+| GET/PUT | `/settings` | App 里的 key、模型和 provider |
+| GET | `/config/status` | 只报告配没配，不返回密钥 |
 
-聊天请求 body 结构：
+聊天 body 至少要有 `text` 和 `user_id`。`/chat/stream` 的事件格式写在 `backend/route_chat.py` 的 `_stream_turn` 注释里。
 
-```json
-{ "text": "你好呀", "user_id": "user_xxx" }
-```
+## 测试
 
-## 跑测试
+本机一次性 Postgres，和 CI 一样，库名必须是 `postgres`：
 
 ```bash
-python -m pytest backend/tests -v
+pip install -r requirements.txt -r tests/requirements.txt
+TEST_POSTGRES_ADMIN_DSN=postgresql://postgres@127.0.0.1:5432/postgres pytest -q
 ```
-
-覆盖：utils / LLM 分发 / 聊天路由（含错误处理与用户隔离）/ 日记 / 日程 / 记账，共 58 个用例。
-
-## 部署提示
-
-- **后端**：可 `uvicorn backend.gojo_server:app --host 0.0.0.0 --port 8080` 或用 gunicorn；也能像原版那样部署到 Zeabur / Railway / Render，只是把 SQLite 换成外部数据库前请自行加迁移逻辑。
-- **App**：`cd app && npx eas build --platform android` 打 APK；iOS 需要 Apple 开发者账号。
-
-## 许可证
-
-MIT
