@@ -27,7 +27,7 @@ def init_promise_table():
         cur.execute('''CREATE TABLE IF NOT EXISTS proactive_promise (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         trigger_kind TEXT NOT NULL,             -- 'once' | 'daily'
         trigger_at TIMESTAMP,                    -- once 用:绝对时刻
         trigger_time TEXT,                       -- daily 用:'HH:MM'
@@ -40,6 +40,7 @@ def init_promise_table():
     )''')
         cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_user_active ON proactive_promise(user_id, character_id, is_active)')
         cur.execute('CREATE INDEX IF NOT EXISTS idx_promise_due ON proactive_promise(is_active, is_fired, trigger_at)')
+        cur.execute('ALTER TABLE proactive_promise ALTER COLUMN user_id DROP DEFAULT')
         conn.commit()
         cur.close()
         conn.close()

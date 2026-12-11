@@ -102,7 +102,7 @@ def test_auth_old_routes_and_exact_confirmation(database):
     assert execute('SELECT id FROM characters',fetch=True)==[('gojo',)]
     assert execute('SELECT count(*) FROM character_tombstones',fetch=True)==[(0,)]
     # A rejected delete must leave the normal role write path usable.
-    execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','chat after refusal')")
+    execute("INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','chat after refusal')")
     headers={'X-Character-Delete-Key':os.environ['CHARACTER_DELETE_ADMIN_KEY']}
     assert client.post('/characters/gojo/permanent-deletion',json={**body,'confirmed_character_id':'Gojo'},headers=headers).status_code==400
     assert client.post('/characters/gojo/permanent-deletion',json=body,headers=headers).status_code==200
@@ -182,7 +182,7 @@ def test_transaction_fault_rolls_back_every_table(database, monkeypatch):
 
 def test_writer_holds_fence_delete_waits_and_cleans_committed_write(database):
     from db import get_conn
-    seed_char();writer=get_conn();writer.cursor().execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','inflight')")
+    seed_char();writer=get_conn();writer.cursor().execute("INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','inflight')")
     with ThreadPoolExecutor() as pool:
         deleting=pool.submit(purge)
         time.sleep(.15);assert not deleting.done()
@@ -195,7 +195,7 @@ def test_delete_first_waiting_writer_reads_committed_tombstone(database):
     from character_lifecycle import FENCE_KEY
     seed_char();blocker=get_conn();cur=blocker.cursor();cur.execute('SELECT pg_advisory_xact_lock(%s)',(FENCE_KEY,))
     with ThreadPoolExecutor() as pool:
-        writer=pool.submit(execute,"INSERT INTO short_memory (character_id,content) VALUES ('gojo','late')")
+        writer=pool.submit(execute,"INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','late')")
         time.sleep(.15);assert not writer.done()
         cur.execute("DELETE FROM characters WHERE id='gojo'")
         cur.execute("INSERT INTO character_tombstones (character_id,operation_id,counts) VALUES ('gojo',%s,'{}')",(str(uuid.uuid4()),))
@@ -206,7 +206,7 @@ def test_delete_first_waiting_writer_reads_committed_tombstone(database):
 
 def test_lock_timeout_retry(database):
     from db import get_conn
-    seed_char();writer=get_conn();writer.cursor().execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','inflight')")
+    seed_char();writer=get_conn();writer.cursor().execute("INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','inflight')")
     op=uuid.uuid4()
     with pytest.raises(psycopg2.errors.LockNotAvailable):purge(op=op,lock_timeout_ms=50)
     writer.commit();writer.close()
@@ -218,10 +218,10 @@ def test_late_shared_projection_and_other_side_effects_blocked(database):
     seed_char();seed_char('other');purge()
     with source_scope(['gojo']):
         for q in ["INSERT INTO long_memory (user_id,character_id,content) VALUES ('u1','shared','late')",
-                  "INSERT INTO tasks (title) VALUES ('late AI task')",
+                  "INSERT INTO tasks (user_id,title) VALUES ('u_writer','late AI task')",
                   "INSERT INTO bond_memory (user_id,character_id,content) VALUES ('u1','other','late group')"]:
             with pytest.raises(psycopg2.Error):execute(q)
-    execute("INSERT INTO tasks (title) VALUES ('user personal task')")
+    execute("INSERT INTO tasks (user_id,title) VALUES ('u_writer','user personal task')")
     assert execute('SELECT count(*) FROM tasks',fetch=True)==[(1,)]
 
 
@@ -251,13 +251,13 @@ def test_late_comment_and_fact_link_cannot_reappear(database):
     seed_all();diary=execute("SELECT id FROM char_diary WHERE character_id='gojo' LIMIT 1",fetch=True)[0][0]
     fact=execute("SELECT id FROM long_memory WHERE character_id='gojo' LIMIT 1",fetch=True)[0][0]
     purge()
-    with pytest.raises(psycopg2.Error):execute('INSERT INTO char_diary_comment (diary_id,content) VALUES (%s,\'late\')',(diary,))
+    with pytest.raises(psycopg2.Error):execute('INSERT INTO char_diary_comment (diary_id,user_id,content) VALUES (%s,\'u_writer\',\'late\')',(diary,))
     with pytest.raises(psycopg2.Error):execute("UPDATE bond_memory SET linked_fact_id=%s WHERE character_id='other'",(fact,))
 
 
 def test_vector_zero_update_and_cross_process_epoch(database,monkeypatch):
     import memory_search as m
-    seed_char();rid=execute("INSERT INTO long_memory (character_id,content,embedding_json) VALUES ('gojo','secret','[1,0]') RETURNING id",fetch=True)[0][0]
+    seed_char();rid=execute("INSERT INTO long_memory (user_id,character_id,content,embedding_json) VALUES ('u_writer','gojo','secret','[1,0]') RETURNING id",fetch=True)[0][0]
     m.invalidate_cache();m._load_cache('long_memory');assert rid in m._CACHE['long_memory']
     purge();m._load_cache('long_memory');assert rid not in m._CACHE['long_memory']
     monkeypatch.setattr(m,'is_vector_ready',lambda:True);monkeypatch.setattr(m,'embed',lambda text:[1,0])
@@ -285,7 +285,7 @@ def test_waiting_writer_does_not_deadlock_preflight_table_locks(database,monkeyp
     monkeypatch.setattr(service,'_preflight',paused)
     with ThreadPoolExecutor() as pool:
         deleting=pool.submit(purge);assert entered.wait(10)
-        writer=pool.submit(execute,"INSERT INTO short_memory (character_id,content) VALUES ('gojo','late')")
+        writer=pool.submit(execute,"INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','late')")
         time.sleep(.15);release.set()
         assert deleting.result(timeout=15)['status']=='deleted'
         with pytest.raises(psycopg2.Error):writer.result(timeout=15)
@@ -332,7 +332,7 @@ def test_cache_epoch_invalidates_another_process(database):
     import multiprocessing
     import memory_search as m
     import user_memory as u
-    seed_char();rid=execute("INSERT INTO long_memory (character_id,content,embedding_json) VALUES ('gojo','secret','[1,0]') RETURNING id",fetch=True)[0][0]
+    seed_char();rid=execute("INSERT INTO long_memory (user_id,character_id,content,embedding_json) VALUES ('u_writer','gojo','secret','[1,0]') RETURNING id",fetch=True)[0][0]
     parent,child=multiprocessing.get_context('fork').Pipe()
     def reader():
         try:
@@ -408,7 +408,7 @@ def test_unattributed_orphan_comment_blocks_purge(database):
     from character_deletion import PurgeBlocked
     seed_char()
     execute('ALTER TABLE char_diary_comment DISABLE TRIGGER gojo_character_row_guard')
-    execute("INSERT INTO char_diary_comment (diary_id,content) VALUES (999,'unknown old owner')")
+    execute("INSERT INTO char_diary_comment (diary_id,user_id,content) VALUES (999,'u_writer','unknown old owner')")
     execute('ALTER TABLE char_diary_comment ENABLE TRIGGER gojo_character_row_guard')
     with pytest.raises(PurgeBlocked):purge()
     assert execute('SELECT id FROM characters',fetch=True)==[('gojo',)]
@@ -446,7 +446,7 @@ def test_route_proves_only_known_rollbacks_and_keeps_original_data(database, mon
     for table, rows in before.items():
         assert execute(sql.SQL('SELECT * FROM {} ORDER BY 1').format(sql.Identifier(table)), fetch=True) == rows
     assert client.get('/character-deletions/' + op, headers=headers).json()['status'] == 'not_committed'
-    execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','chat after rollback')")
+    execute("INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','chat after rollback')")
 
 
 def test_route_actual_lock_timeout_has_correlated_rollback_receipt(database, monkeypatch):
@@ -456,7 +456,7 @@ def test_route_actual_lock_timeout_has_correlated_rollback_receipt(database, mon
     import route_character_deletion as route
     from character_deletion import purge_character
     seed_char(); writer = get_conn()
-    writer.cursor().execute("INSERT INTO short_memory (character_id,content) VALUES ('gojo','inflight chat')")
+    writer.cursor().execute("INSERT INTO short_memory (user_id,character_id,content) VALUES ('u_writer','gojo','inflight chat')")
     monkeypatch.setattr(route, 'purge_character', lambda cid, op: purge_character(cid, op, lock_timeout_ms=50))
     app = FastAPI(); app.include_router(route.router); client = TestClient(app)
     op = str(uuid.uuid4()); headers = {'X-Character-Delete-Key': os.environ['CHARACTER_DELETE_ADMIN_KEY']}

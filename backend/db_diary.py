@@ -26,7 +26,7 @@ def init_diary_tables():
         cur.execute('''CREATE TABLE IF NOT EXISTS char_diary (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         emotion TEXT DEFAULT '平静',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
@@ -34,14 +34,14 @@ def init_diary_tables():
         cur.execute('''CREATE TABLE IF NOT EXISTS char_diary_comment (
         id SERIAL PRIMARY KEY,
         diary_id INTEGER NOT NULL,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         discovered BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
         cur.execute('''CREATE TABLE IF NOT EXISTS user_diary (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         visibility TEXT NOT NULL DEFAULT 'open',
         password TEXT DEFAULT NULL,
@@ -51,7 +51,7 @@ def init_diary_tables():
         id SERIAL PRIMARY KEY,
         diary_id INTEGER NOT NULL,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         unlocked BOOLEAN DEFAULT FALSE,
         reacted BOOLEAN DEFAULT FALSE,
         visited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
@@ -59,12 +59,17 @@ def init_diary_tables():
         # ★ 日记本名字（A+C）。owner='user'=你那本；owner=角色id=他那本。
         cur.execute('''CREATE TABLE IF NOT EXISTS diary_book (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         owner TEXT NOT NULL,
         title TEXT NOT NULL,
         named_by_self BOOLEAN DEFAULT FALSE,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, owner))''')
+
+        for table in (
+            'char_diary', 'char_diary_comment', 'user_diary', 'diary_visit', 'diary_book',
+        ):
+            cur.execute(f'ALTER TABLE {table} ALTER COLUMN user_id DROP DEFAULT')
 
         conn.commit()
         cur.close()
