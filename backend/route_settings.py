@@ -76,11 +76,15 @@ def update_settings(data: dict, user: auth.User = Depends(auth.require_admin)):
             if key in SECRETS and '****' in sval:
                 continue
             if key.endswith('_BASE_URL'):
-                try:
-                    sval = check_base_url(sval)
-                except UrlRejected:
-                    rejected.append(key)
-                    continue
+                # 空字符串表示恢复默认地址，数据库里存空值。
+                if sval.strip():
+                    try:
+                        sval = check_base_url(sval)
+                    except UrlRejected:
+                        rejected.append(key)
+                        continue
+                else:
+                    sval = ''
             cur.execute(
             '''INSERT INTO settings (key, value) VALUES (%s, %s)
                ON CONFLICT (key) DO UPDATE SET

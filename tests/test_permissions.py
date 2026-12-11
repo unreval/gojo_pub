@@ -142,6 +142,18 @@ def test_settings_mask_and_allowlist(database):
     assert 'DEEPSEEK_BASE_URL' in userinfo.json()['rejected']
     ok = client.put('/settings', headers=ha, json={'DEEPSEEK_BASE_URL': 'https://api.deepseek.com/v1'})
     assert 'DEEPSEEK_BASE_URL' in ok.json()['updated']
+    cleared = client.put('/settings', headers=ha, json={'DEEPSEEK_BASE_URL': ''})
+    assert 'DEEPSEEK_BASE_URL' in cleared.json()['updated']
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT value FROM settings WHERE key='DEEPSEEK_BASE_URL'")
+            assert cur.fetchone()[0] == ''
+    finally:
+        conn.close()
+    import config
+    config.clear_settings_cache()
+    assert config.get_setting('DEEPSEEK_BASE_URL') == 'https://api.deepseek.com'
 
 
 def test_admin_does_not_skip_ownership(database):
