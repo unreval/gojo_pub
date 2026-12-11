@@ -123,6 +123,6 @@ def _send_to_user(user_id, title, body, data=None):
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 _ = resp.read()
-            print(f'[push] ✅ 已推送给 {user_id}：{title} - {body[:20]}')
+            print(f'[push] ✅ 已推送给 {user_id}')
         except Exception as e:
             print(f'[push] 推送失败：{e}')

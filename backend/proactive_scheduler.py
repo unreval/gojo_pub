@@ -24,6 +24,7 @@ from character_lifecycle import character_work
 from datetime import datetime, timedelta, date
 
 from config import CN_TZ
+from log_text import clip
 from characters import get_character
 from user_memory import get_bond_memories, save_short_memory, get_short_memory
 from character_relations import get_relations_text
@@ -132,7 +133,7 @@ emotion 选: 平静/自信/调皮/认真/温柔/冷淡'''
 
     parsed = extract_json(raw)
     if not parsed:
-        print(f'[proactive] 解析失败: {raw[:40]}')
+        print(f'[proactive] 解析失败: {clip(raw)}')
         return None
 
     if parsed.get('skip'):
@@ -157,7 +158,7 @@ emotion 选: 平静/自信/调皮/认真/温柔/冷淡'''
     mid, ts = proactive_msg.add_proactive_msg(
         character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at=now
     )
-    print(f'[proactive] ✅ [{kind}] msg #{mid}: {jp[:40]}')
+    print(f'[proactive] ✅ [{kind}] msg #{mid}: {clip(jp)}')
 
     try:
         save_short_memory(user_id, 'assistant', jp, character_id)

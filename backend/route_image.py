@@ -16,6 +16,7 @@
 import os
 import ai_client
 import config
+from log_text import clip
 import route_chat
 from character_lifecycle import character_work
 from fastapi import APIRouter, Depends
@@ -101,7 +102,7 @@ def _extract_pending_tx(result: dict, user_id: str):
                 'date': pt.get('date'),
                 'time': pt.get('time'),
             }
-            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {desc[:40]}')
+            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {clip(desc)}')
             return out
     except Exception as e:
         print(f'[{user_id}] [image] pending_transaction 解析失败:{e}')
@@ -231,7 +232,7 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
             )
             log_cache_usage(f'image:{character_id}', response)
             raw = (raw or '').strip()
-            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {raw[:40]}')
+            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {clip(raw)}')
             _visible, parsed, state = ingest_model_output(raw)
             if state:
                 try:
@@ -327,7 +328,7 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
                     same_title = reminder_data['content']
                 else:
                     task_id, _notif, same_title = similar
-                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title[:40]}」，跳过新建：{reminder_data["content"][:40]}')
+                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{clip(same_title)}」，跳过新建：{clip(reminder_data["content"])}')
                 reminder_data['task_id'] = task_id
                 reminder_data['duplicate'] = True
             else:

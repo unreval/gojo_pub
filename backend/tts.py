@@ -17,6 +17,14 @@ import config
 from ai_client import http
 
 
+def max_chars() -> int:
+    try:
+        limit = int(os.environ.get('TTS_MAX_CHARS', '300'))
+    except (TypeError, ValueError):
+        return 300
+    return limit if limit > 0 else 300
+
+
 def _cfg(key: str, fallback: str = '') -> str:
     """取配置并去空白；空值回退到 fallback。"""
     v = config.get_setting(key)
@@ -124,7 +132,7 @@ def fish_tts(text: str, emotion: str = '平静', voice_id: str = None) -> bytes:
         timeout=60,
     )
     if response.status_code != 200:
-        raise Exception(f'Fish Audio error: {response.status_code} {response.text[:40]}')
+        raise Exception(f'Fish Audio error: {response.status_code}')
     return b''.join(response.iter_content(chunk_size=4096))
 
 
@@ -141,6 +149,9 @@ _POOL = ThreadPoolExecutor(max_workers=max(8, _concurrency() * 2),
                            thread_name_prefix='tts')
 
 def tts_to_b64(text: str, emotion: str, voice_id: str = None) -> str:
+    if len(text or '') > max_chars():
+        print(f'[TTS fail] 超过 {max_chars()} 字，未调用 Fish')
+        return ''
     for attempt in range(5):
         try:
             with _TTS_LOCK:
@@ -155,7 +166,7 @@ def tts_to_b64(text: str, emotion: str, voice_id: str = None) -> str:
             if '401' in msg:
                 print(f'[TTS fail] key 无效（401）——请在 App 设置页填写完整的 Fish Key')
                 return ''
-            print(f'[TTS fail] {text[:30]} | {e}')
+            print(f'[TTS fail] {e}')
             return ''
     return ''
 

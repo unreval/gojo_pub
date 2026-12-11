@@ -13,6 +13,7 @@ from character_lifecycle import character_work
 from datetime import datetime, timedelta
 import config
 from config import CN_TZ
+from log_text import clip
 
 import db_diary
 import diary_engine
@@ -252,7 +253,7 @@ def _generate_comment_reaction(character_id, user_id, diary_content, comment_con
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed:
-            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {raw[:40]}')
+            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {clip(raw)}')
             return
         if parsed.get('skip'):
             print(f'[diary_scheduler] 留言 #{comment_id} {char_name} skip: {parsed.get("reason","")}')
@@ -276,7 +277,7 @@ def _generate_comment_reaction(character_id, user_id, diary_content, comment_con
         mid, ts = proactive_msg.add_proactive_msg(
             character_id, user_id, 'diary_react', jp, zh, emotion, audio_b64, created_at=now
         )
-        print(f'[diary_scheduler] ✅ {char_name} 对留言 #{comment_id} 反应 → msg #{mid}: {jp[:40]}')
+        print(f'[diary_scheduler] ✅ {char_name} 对留言 #{comment_id} 反应 → msg #{mid}: {clip(jp)}')
 
         # 塞短记忆
         try:

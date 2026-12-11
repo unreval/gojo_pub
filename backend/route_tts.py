@@ -15,7 +15,7 @@ import auth
 import rate_limit
 import config
 from characters import get_owned_character
-from tts import tts_to_b64
+from tts import max_chars, tts_to_b64
 import memory_search
 
 router = APIRouter()
@@ -30,6 +30,8 @@ def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
 
     if not text:
         return JSONResponse({'error': 'no text'}, status_code=400)
+    if len(text) > max_chars():
+        return JSONResponse({'error': 'text too long'}, status_code=413)
 
     char = get_owned_character(character_id, user.id)
     if not char:
@@ -56,7 +58,6 @@ def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
         # TTS 失败（并发超限/额度问题/key 无效）——前端提示稍后再试即可
         return JSONResponse({'error': 'tts_failed', 'audio_b64': ''}, status_code=503)
 
-    print(f'[resynth] {character_id} | {text[:24]}')
     return JSONResponse({'audio_b64': audio, 'emotion': emotion})
 
 

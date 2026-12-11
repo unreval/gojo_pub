@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 import auth
 import rate_limit
 import tts
+from log_text import clip
 from ai_client import chat_main, stream_main
 from character_lifecycle import character_work, source_scope
 from characters import get_owned_character
@@ -199,7 +200,7 @@ def _extract_pending_tx(result: dict, user_id: str, tag: str = 'chat'):
                 'date': pt.get('date'),
                 'time': pt.get('time'),
             }
-            print(f'[{user_id}] 💰 [{tag}] 检测到待确认记账 {typ} ¥{amt} {desc[:40]}')
+            print(f'[{user_id}] 💰 [{tag}] 检测到待确认记账 {typ} ¥{amt} {clip(desc)}')
             return out
     except Exception as e:
         print(f'[{user_id}] [{tag}] pending_transaction 解析失败:{e}')
@@ -409,7 +410,7 @@ def _generate_reply(ctx, attempts=3):
         try:
             raw, response = _create_json('main', 4096, ctx['system_blocks'], ctx['messages'])
             log_cache_usage(f'chat:{cid}', response)
-            print(f'[{uid}][{cid}] attempt {attempt+1}: {raw[:40]}')
+            print(f'[{uid}][{cid}] attempt {attempt+1}: {clip(raw)}')
             result = _accept(raw, ctx)
             if result:
                 return result
@@ -425,7 +426,7 @@ def _rescue(ctx):
     if ctx['last_visible']:
         salvaged = _salvage_japanese(ctx['last_visible'])
         if salvaged:
-            print(f"[{ctx['user_id']}][{ctx['character_id']}] 纯日语救援：{salvaged['jp'][:40]}")
+            print(f"[{ctx['user_id']}][{ctx['character_id']}] 纯日语救援：{clip(salvaged['jp'])}")
             return {'emotion': '平静', 'messages': [salvaged]}
     return {'emotion': '调皮', 'messages': [random.choice(_FALLBACK_POOL)]}
 
@@ -479,7 +480,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                 deleted = []
             for task_id, notif_id in deleted:
                 cancelled_tasks.append({'task_id': task_id, 'notification_id': notif_id})
-                print(f'[{user_id}] 🗑️ 已取消任务 id={task_id} keyword={(keyword or "(latest)")[:40]}')
+                print(f'[{user_id}] 🗑️ 已取消任务 id={task_id} keyword={clip(keyword or "(latest)")}')
         except Exception as e:
             print(f'取消提醒失败：{e}')
 
@@ -513,7 +514,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     same_title = reminder_data['content']
                 else:
                     task_id, _notif, same_title = similar
-                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title[:40]}」，跳过新建：{reminder_data["content"][:40]}')
+                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{clip(same_title)}」，跳过新建：{clip(reminder_data["content"])}')
                 reminder_data['task_id'] = task_id
                 reminder_data['duplicate'] = True
                 print(f'[{user_id}] 🔁 提醒已存在 task_id={task_id}，跳过新建')
@@ -560,7 +561,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     context=context_, origin_text=user_text[:200]
                 )
                 saved_promise = {'id': pid, 'kind': 'once', 'trigger_at': pp['trigger_at'], 'context': context_}
-                print(f'[{user_id}] 🤝 记下承诺 #{pid} once @ {pp["trigger_at"]}: {context_[:40]}')
+                print(f'[{user_id}] 🤝 记下承诺 #{pid} once @ {pp["trigger_at"]}: {clip(context_)}')
             elif kind == 'daily' and pp.get('trigger_time') and context_:
                 pid = db_promise.add_promise(
                     character_id=character_id, user_id=user_id,
@@ -568,7 +569,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     context=context_, origin_text=user_text[:200]
                 )
                 saved_promise = {'id': pid, 'kind': 'daily', 'trigger_time': pp['trigger_time'], 'context': context_}
-                print(f'[{user_id}] 🤝 记下承诺 #{pid} daily @ {pp["trigger_time"]}: {context_[:40]}')
+                print(f'[{user_id}] 🤝 记下承诺 #{pid} daily @ {pp["trigger_time"]}: {clip(context_)}')
             else:
                 print(f'[{user_id}] proactive_promise 字段不全,跳过 kind={kind}')
         except Exception as e:
@@ -740,7 +741,7 @@ def _stream_turn(data, emit):
     except Exception as e:
         print(f'[{uid}][{cid}] stream error: {type(e).__name__}: {e}')
     raw = ''.join(parts).strip()
-    print(f'[{uid}][{cid}] stream: {raw[:40]}')
+    print(f'[{uid}][{cid}] stream: {clip(raw)}')
 
     result = _accept(raw, ctx) if raw else None
     if result is None:
@@ -877,5 +878,5 @@ def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
 
     _attach_audio(msgs, emotion, char.get('voice_id'))
 
-    print(f'[proactive] {character_id} mode={mode} task={task_title[:40]}')
+    print(f'[proactive] {character_id} mode={mode} task={clip(task_title)}')
     return JSONResponse({'emotion': emotion, 'messages': msgs})

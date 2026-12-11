@@ -34,6 +34,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 import config
+from log_text import clip
 from net_guard import check_base_url, guarded_post
 
 DEFAULT_DEEPSEEK_BASE = 'https://api.deepseek.com'
@@ -279,10 +280,10 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
     if resp.status_code != 200 or not body or body[0] not in '{[':
         print(f'[ai_client] ⚠️ 异常响应 model={model} url={base_url} '
               f'status={resp.status_code} ct={resp.headers.get("content-type")} '
-              f'len={len(body)} body={body[:40]!r}')
+              f'len={len(body)} body={clip(body)!r}')
         raise RuntimeError(
             f'中转 API 返回非 JSON (status={resp.status_code}, '
-            f'model={model}): {body[:40] or "空响应"}')
+            f'model={model})')
     data = json.loads(body)
     try:
         choice = data['choices'][0]
@@ -413,7 +414,7 @@ def _stream_openai(model, messages, system, max_tokens):
     try:
         if resp.status_code != 200:
             raise RuntimeError(f'中转 API 流式请求失败 (status={resp.status_code}, '
-                               f'model={model}): {resp.text[:40]}')
+                               f'model={model})')
         resp.encoding = 'utf-8'   # SSE 常不带 charset，requests 会误判成 latin-1，日文全乱码
         for line in resp.iter_lines(decode_unicode=True):
             if not line or not line.startswith('data:'):

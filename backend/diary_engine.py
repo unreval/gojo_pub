@@ -9,6 +9,7 @@
 """
 import random
 import config
+from log_text import clip
 from character_lifecycle import character_work
 from datetime import datetime, timedelta
 from config import CN_TZ, DEFAULT_CHARACTER_ID
@@ -167,7 +168,7 @@ emotion 从这里选：{'/'.join(EMOTIONS_FOR_DIARY)}'''
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed or not parsed.get('content'):
-            print(f'[diary] {character_id} 写日记解析失败：{raw[:40]}')
+            print(f'[diary] {character_id} 写日记解析失败：{clip(raw)}')
             return None
 
         content = parsed['content'].strip()
@@ -176,7 +177,7 @@ emotion 从这里选：{'/'.join(EMOTIONS_FOR_DIARY)}'''
             emotion = '平静'
 
         diary_id, created_at = db_diary.add_char_diary(character_id, user_id, content, emotion)
-        print(f'[diary] ✅ {character_id} 写了日记 #{diary_id}：{content[:40]}')
+        print(f'[diary] ✅ {character_id} 写了日记 #{diary_id}：{clip(content)}')
 
         # ★ A+C：如果他还没给自己那本日记取过名，第一次写就顺便取一个
         try:
@@ -403,7 +404,7 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
         if not topic:
             return None
 
-        print(f'[diary] 📌 事件驱动：判定为大事 → {topic[:40]}')
+        print(f'[diary] 📌 事件驱动：判定为大事 → {clip(topic)}')
         return generate_char_diary(character_id, user_id, topic=topic)
 
     except Exception as e:
