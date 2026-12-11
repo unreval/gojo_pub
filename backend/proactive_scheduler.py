@@ -23,7 +23,7 @@ import time
 from character_lifecycle import character_work
 from datetime import datetime, timedelta, date
 
-from config import CN_TZ, DEFAULT_CHARACTER_ID
+from config import CN_TZ
 from characters import get_character
 from user_memory import get_bond_memories, save_short_memory, get_short_memory
 from character_relations import get_relations_text
@@ -209,28 +209,36 @@ def generate_from_promise(promise, now):
 # ══════════════════════════════════════════════
 
 def _pick_character_for(user_id):
-    """这条提醒该由谁来说 —— 优先最近聊过的角色，否则默认角色。"""
+    """这条提醒该由谁来说：该用户最近一条短期记忆的角色，且主人必须是他。
+
+    找不到就返回 None，本轮跳过，不再退回全局默认角色。
+    """
+    if not user_id:
+        return None
     try:
         from db import get_conn
         conn = get_conn()
         try:
             cur = conn.cursor()
             cur.execute(
-            '''SELECT character_id FROM chat_history
-               WHERE user_id = %s AND character_id IS NOT NULL
-               ORDER BY id DESC LIMIT 1''',
-            (user_id,)
-        )
+                '''SELECT s.character_id, c.owner_id
+                   FROM short_memory s
+                   LEFT JOIN characters c ON c.id = s.character_id
+                   WHERE s.user_id = %s
+                   ORDER BY s.id DESC
+                   LIMIT 1''',
+                (user_id,),
+            )
             row = cur.fetchone()
             cur.close()
-            conn.close()
-            if row and row[0]:
-                return row[0]
+            if not row or row[1] != user_id:
+                return None
+            return row[0]
         finally:
             conn.close()
-    except Exception:
-        pass
-    return DEFAULT_CHARACTER_ID
+    except Exception as e:
+        print(f'[schedule] 选角色失败：{e}')
+        return None
 
 
 def _already_spoke_today(user_id, kind, now):
@@ -364,6 +372,9 @@ def _tick_schedule(now):
             if _already_spoke_today(user_id, kind_tag, now):
                 continue
             character_id = _pick_character_for(user_id)
+            if not character_id:
+                print(f'[schedule] {user_id} 没有自己的最近角色，跳过')
+                continue
             _speak(character_id, user_id, kind_tag, scene, now)
         except Exception as e:
             print(f'[schedule] 处理 {kind_tag} 出错: {e}')

@@ -126,7 +126,7 @@
 | `diary_scheduler.catch_up` | 参数，缺省仍是 `TARGET_USER` | 参数，缺省 `DIARY_CHARACTER` | 入口先核对 |
 | `diary_engine.generate_char_diary` / `peek_user_diary` | 调用方传入 | 调用方传入 | 入口核对主人，账号停用则返回。写入在 `@character_work` 里 |
 | `proactive_scheduler` 承诺 | `proactive_promise` 行上的 `user_id` | 同一行的 `character_id` | `_speak` 核对主人，账号停用则跳过 |
-| `proactive_scheduler` 日程提醒 | `tasks` 行上的 `user_id` | `_pick_character_for`：先查并不存在的 `chat_history`，失败就退回全局 `DEFAULT_CHARACTER_ID` | `_speak` 核对主人，账号停用则跳过。选角仍见待决定 4 |
+| `proactive_scheduler` 日程提醒 | `tasks` 行上的 `user_id` | `_pick_character_for`：该用户最近一条 `short_memory` 的角色，且 `owner_id` 必须是他；找不到就跳过 | `_speak` 核对主人，账号停用则跳过 |
 | `memory_jobs` 私人提取 | 入队时令牌用户 | 入队时的 `character_id` | `_run_job` 核对，对不上标记 `skipped`，不重试 |
 | `memory_jobs` 群提取 | 入队时的 `user_id` | 空；成员在 `extra_json` | 见待决定 6。现有删除护栏测试仍走这条路径 |
 | `route_chat._fire_relationship_update` | 请求线程写入的令牌用户 | 这一轮的 `character_id`。请求里起线程 | 线程入口核对，然后才 `process_turn` |
@@ -171,14 +171,14 @@
 
 ## 待决定（说明没覆盖，或和说明冲突）
 
-1. `create-admin` 的参数里没有密码，但 `users.password_hash` 是 NOT NULL。建议：生成随机密码，只在命令输出里打印一次，和邀请码一样。不额外增加 `--password`，以免和写明的命令行不一致。S1 已按这个建议实现。
-2. “每个业务 router 都 `Depends(current_user)`”和“永久删除仍接受 `X-Character-Delete-Key`”冲突。建议：`permanent-deletion`、删除回执和 capabilities 不套登录依赖，改为管理员令牌或删除凭证二选一。只拿凭证、没有登录态的现有调用方式继续有效。S5 已按这个建议实现。
-3. `GET /characters/{id}/deletion-state` 说明没写。墓碑表没有 owner。建议：角色还在时必须是主人；只剩墓碑时不向普通用户返回，避免枚举已删除 id。S3 已按这个建议实现：角色还在且属于当前用户才返回 `deleted: false`，其余 404。
-4. `proactive_scheduler._pick_character_for` 查的是不存在的 `chat_history`。建议：改为该用户最近一条 `short_memory` 的角色，并且 `owner_id` 必须是他；对不上就跳过。这不改变召回排序，只是不再把提醒安到一个全局默认角色上。`_speak` 已经会在主人对不上时跳过，选角本身本步没改。
-5. `POST /auth/password` 没写请求字段名。S1 用 `old_password` 和 `new_password`。
+1. 已决定：维持。`create-admin` 生成随机密码，只在命令输出里打印一次。
+2. 已决定：维持。永久删除、回执和 capabilities 接受管理员令牌或删除凭证，二选一。
+3. 已决定：维持。角色还在且属于当前用户才返回 `deleted: false`，其余 404。
+4. 已决定并实现。日程提醒改用该用户最近一条 `short_memory` 的角色，主人必须是他；找不到就跳过。不再查询 `chat_history`，也不再退回全局默认角色。
+5. 已决定：维持。`POST /auth/password` 的字段是 `old_password` 和 `new_password`。
 6. 群记忆任务的 `character_id` 是空，和“主人必须等于任务用户”对不上，按字面应跳过。建议：跳过并记日志，不碰任何行。本步没改这条路径。现有 `test_running_group_worker_llm_result_cannot_project_after_delete` 要的是：任务已经在跑，删除之后晚到的写入被护栏拦住。若在入口直接跳过，这条护栏测试就不再经过群提取。
-7. 向量缓存的键只有行 id，容量是全局最近 `CACHE_MAX` 条。说明要求私人缓存的键带上用户和角色。改键会改变哪些行进得了缓存，召回结果可能跟着变。建议：保持现在的键；检索继续先按用户和角色筛候选。本步不改缓存结构，也不改排序。
-8. `tasks`、`accounts`、`accounting_records`、`period_records`、`user_stats`、`push_token` 没有 `character_id`。说明要求私人查询同时按用户和角色过滤。建议：这些表继续只按 `user_id`，不加列。本步不改表结构。
+7. 已决定：维持。向量缓存键仍是行 id。检索先按用户和角色筛候选，再排序。
+8. 已决定：维持。`tasks`、`accounts`、`accounting_records`、`period_records`、`user_stats`、`push_token` 只按 `user_id` 隔离，不加 `character_id`。
 9. `prompt._build_prompt_parts` 找不到角色时会套用 `DEFAULT_CHARACTER_ID` 的人设。建议：找不到就用人设空串，不要套别人的角色。本步不改，避免改变“角色缺失时回复用谁的人设”。HTTP 和后台入口在调用前已经核对主人。
-10. `memory_jobs` 没有去重键，每一轮插入一行，行上已有 `user_id` 和 `character_id`。建议：以后若做去重，键里必须带上这两个字段。本步不加去重，避免把两轮该分开提取的对话并成一条。
+10. 已决定：本阶段不做去重。以后若做，键里必须带上 `user_id` 和 `character_id`。
 11. `_char_names_cache` 是全服角色名，会写进记忆提取的提示词当违禁词。建议：缓存键加上 `user_id`，只取该用户自己的角色名。本步不改，避免提取结果跟着变。
