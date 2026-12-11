@@ -464,3 +464,39 @@ def test_route_actual_lock_timeout_has_correlated_rollback_receipt(database, mon
     assert execute('SELECT id FROM characters', fetch=True) == [('gojo',)]
     assert execute('SELECT content FROM short_memory', fetch=True) == [('inflight chat',)]
     assert client.post('/characters/gojo/permanent-deletion', json=body, headers=headers).status_code == 200
+
+
+def test_private_extraction_during_delete_writes_nothing(database, monkeypatch):
+    """删除过程中提交的私人记忆提取，删完后不能写出新行。"""
+    from memory_jobs import _run_job
+    import user_memory
+    from character_lifecycle import character_work
+    seed_char()
+    before = execute('SELECT count(*) FROM long_memory', fetch=True)
+    entered = threading.Event()
+    release = threading.Event()
+
+    @character_work
+    def fake_extract(user_id, user_text, assistant_text, character_id='gojo'):
+        entered.set()
+        assert release.wait(15)
+        execute(
+            'INSERT INTO long_memory (user_id, character_id, content) VALUES (%s, %s, %s)',
+            (user_id, character_id, 'late'),
+        )
+        return True
+
+    monkeypatch.setattr(user_memory, 'extract_and_save_memory', fake_extract)
+    job = execute(
+        '''INSERT INTO memory_jobs
+           (kind, user_id, character_id, user_text, assistant_text, status)
+           VALUES ('private', 'u_owner', 'gojo', 'hi', 'yo', 'running') RETURNING id''',
+        fetch=True)[0][0]
+    row = (job, 'private', 'u_owner', 'gojo', 'hi', 'yo', None, 1)
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(_run_job, row)
+        assert entered.wait(10)
+        purge()
+        release.set()
+        running.result(timeout=15)
+    assert execute('SELECT count(*) FROM long_memory', fetch=True) == before

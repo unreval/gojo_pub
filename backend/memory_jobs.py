@@ -147,6 +147,12 @@ def _claim_one():
 
 def _run_job(row):
     job_id, kind, user_id, character_id, user_text, assistant_text, extra_json, attempts = row
+    from ownership import owner_matches
+    # 群任务的 character_id 为空，比对见权限矩阵的待决定。这里只拦私人任务。
+    if kind == 'private' and not owner_matches(character_id, user_id):
+        _set_status(job_id, 'skipped', 'owner mismatch')
+        print(f'[memory_jobs] skipped #{job_id}')
+        return
     try:
         ok = False
         if kind == 'group':

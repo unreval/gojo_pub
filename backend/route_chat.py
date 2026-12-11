@@ -218,6 +218,9 @@ def _fire_relationship_update(user_id, character_id, user_text, full_jp,
         sys.stderr.write(msg + '\n')
         sys.stderr.flush()
 
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return
     try:
         from relationship_engine import process_turn
         _log(f'[rel_update] start {user_id}/{character_id}')

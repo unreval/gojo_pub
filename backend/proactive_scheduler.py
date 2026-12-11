@@ -50,6 +50,9 @@ def _speak(character_id, user_id, kind, scene_prompt, now):
 
     返回 msg_id 或 None（角色决定不说话 / 生成失败时返回 None）。
     """
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
     char = get_character(character_id)
     if not char:
         print(f'[proactive] 角色 {character_id} 不存在，跳过')

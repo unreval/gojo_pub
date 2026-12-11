@@ -30,6 +30,9 @@ def generate_char_diary(character_id, user_id, topic=None):
        自己的日常 / 跟她聊天的感想 / 偶尔想念她。不碰漫画既定剧情。
        topic：若传入（事件驱动），这篇日记就以这件大事为主题来写。
        写完直接存库，返回 (diary_id, content, emotion) 或 None。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
     try:
         char = get_character(character_id)
         char_name = char['name'] if char else character_id
@@ -226,6 +229,9 @@ def peek_user_diary(character_id, user_id, visited_at=None):
        无论看没看到内容，只要发生了"偷看"这个动作，就留访客记号。
        visited_at：排程可传入一个（可能是凌晨的）时间戳，让记号显示成"半夜偷看"。
        返回 (visited, diary_id, unlocked) 或 None（没有可看的）。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
     try:
         # 只看最近 4 天内、他还没访问过的日记
         since = datetime.now(CN_TZ) - timedelta(days=4)
@@ -336,6 +342,9 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
     让 Haiku 判断这次对话有没有【值得写进日记的大事】；有就以它为主题写一篇。
     有每日上限保护：事件驱动 + 定时驱动，一天加起来最多 2 篇，避免刷屏和烧钱。
     返回 (diary_id, content, emotion) 或 None。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
     try:
         # 每日上限：今天已经写了 >=2 篇就不再写（含定时那篇）
         today_start = _dt.now(CN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)

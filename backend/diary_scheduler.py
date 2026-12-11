@@ -331,7 +331,10 @@ def _tick():
     char_ids = _get_active_character_ids()
     if not char_ids:
         return
+    from ownership import owner_matches
     for cid in char_ids:
+        if not owner_matches(cid, TARGET_USER):
+            continue
         try:
             _maybe_generate_schedule(cid)     # ★ 先确保今天有日程
         except Exception as e:
@@ -380,6 +383,9 @@ DIARY_CHARACTER = 'gojo'  # 补偿检查的默认角色(兼容原接口)
 
 def catch_up(user_id=TARGET_USER, character_id=DIARY_CHARACTER):
     """补偿检查(单角色,兼容老接口)。多角色 tick 已经能覆盖。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return {'wrote': False, 'peeked': False}
     result = {'wrote': False, 'peeked': False}
     try:
         if db_diary.count_char_diaries_since(character_id, user_id, _today_start()) < 1:
