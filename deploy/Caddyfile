@@ -1,6 +1,19 @@
 # 域名来自环境变量，不要在这个文件里写死。
 {$SITE_DOMAIN} {
-	encode gzip
+	# gzip 会把响应攒够再发。/chat/stream 的 Content-Type 是 text/event-stream，
+	# 必须立刻转发，所以不压它。Caddy 对未压缩的响应本来就会马上转发，不要再加 flush_interval。
+	encode {
+		gzip
+		match {
+			header Content-Type application/json*
+			header Content-Type text/html*
+			header Content-Type text/plain*
+			header Content-Type text/css*
+			header Content-Type application/javascript*
+			header Content-Type application/xml*
+			header Content-Type image/svg+xml*
+		}
+	}
 
 	# 请求体上限 32MB。依据：
 	# - 头像：backend/route_avatar.py 的 MAX_AVATAR_LEN = 2_000_000 字符（约 1.5MB 图片的 data URI）。
