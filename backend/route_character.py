@@ -1,12 +1,12 @@
 """角色 & 角色背景记忆路由"""
+import uuid
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import auth
-from config import DEFAULT_CHARACTER_ID
 from db import get_conn
 from characters import (
-    list_characters, get_character, delete_character,
+    list_characters, get_owned_character,
     list_character_memory, add_character_memory,
     update_character_memory, delete_character_memory,
     retrieve_character_memory,
@@ -17,16 +17,20 @@ router = APIRouter()
 
 # ────────── 角色列表 / 详情 ──────────
 
+def _missing():
+    return JSONResponse({'error': 'not found'}, status_code=404)
+
+
 @router.get('/characters')
-def get_characters():
-    return JSONResponse({'characters': list_characters()})
+def get_characters(user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    return JSONResponse({'characters': list_characters(user.id)})
 
 
 @router.get('/characters/{character_id}')
-def get_character_detail(character_id: str):
-    char = get_character(character_id)
+def get_character_detail(character_id: str, user: auth.User = Depends(auth.current_user)):
+    char = get_owned_character(character_id, user.id)
     if not char:
-        return JSONResponse({'error': 'not found'}, status_code=404)
+        return _missing()
     return JSONResponse(char)
 
 
@@ -34,31 +38,19 @@ def get_character_detail(character_id: str):
 
 @router.post('/characters')
 def create_character(data: dict, user: auth.User = Depends(auth.current_user)):
-    """新建角色。已存在同 id 则覆盖更新（upsert），重复跑脚本也安全。
-    owner_id 只取当前登录用户，不看请求里的 user_id。"""
-    cid = (data.get('id') or '').strip()
+    """新建角色。id 由服务器生成，客户端传来的 id 不使用，也不覆盖已有行。"""
     name = (data.get('name') or '').strip()
     core_prompt = (data.get('core_prompt') or '').strip()
-    if not cid or not name or not core_prompt:
-        return JSONResponse({'error': 'id、name、core_prompt 必填'}, status_code=400)
+    if not name or not core_prompt:
+        return JSONResponse({'error': 'name、core_prompt 必填'}, status_code=400)
+    cid = 'c_' + uuid.uuid4().hex[:12]
 
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT 1 FROM character_tombstones WHERE character_id=%s', (cid,))
-        if cid in ('shared', 'user') or cur.fetchone():
-            cur.close(); conn.close()
-            return JSONResponse({'error': '此ID已删除或保留，请使用新ID创建角色'}, status_code=409)
         cur.execute(
         '''INSERT INTO characters (id, name, name_en, avatar_url, voice_id, core_prompt, greeting, owner_id)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-           ON CONFLICT (id) DO UPDATE SET
-             name = EXCLUDED.name,
-             name_en = EXCLUDED.name_en,
-             avatar_url = EXCLUDED.avatar_url,
-             voice_id = EXCLUDED.voice_id,
-             core_prompt = EXCLUDED.core_prompt,
-             greeting = EXCLUDED.greeting''',
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)''',
         (cid, name, data.get('name_en'), data.get('avatar_url'),
          data.get('voice_id'), core_prompt, data.get('greeting'), user.id)
     )
@@ -72,7 +64,7 @@ def create_character(data: dict, user: auth.User = Depends(auth.current_user)):
 
 
 @router.put('/characters/{character_id}')
-def update_character(character_id: str, data: dict):
+def update_character(character_id: str, data: dict, user: auth.User = Depends(auth.current_user)):
     """改角色的某些字段（最常用：换 voice_id）。只传要改的字段即可。"""
     fields, vals = [], []
     for k in ['name', 'name_en', 'avatar_url', 'voice_id', 'core_prompt', 'greeting', 'canon_lock']:
@@ -81,18 +73,20 @@ def update_character(character_id: str, data: dict):
             vals.append(data[k])
     if not fields:
         return JSONResponse({'error': 'nothing to update'}, status_code=400)
-    vals.append(character_id)
+    vals.extend([character_id, user.id])
 
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE characters SET {", ".join(fields)} WHERE id = %s', vals)
+        cur.execute(
+            f'UPDATE characters SET {", ".join(fields)} WHERE id = %s AND owner_id = %s',
+            vals)
         updated = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
         if not updated:
-            return JSONResponse({'error': 'character not found'}, status_code=404)
+            return _missing()
         return JSONResponse({'ok': True, 'id': character_id})
     finally:
         conn.close()
@@ -100,26 +94,48 @@ def update_character(character_id: str, data: dict):
 
 @router.delete('/character/{character_id}')
 @router.delete('/characters/{character_id}')
-def remove_character(character_id: str):
+def remove_character(character_id: str, user: auth.User = Depends(auth.current_user)):
     # Old APKs promise to retain history: never upgrade that request to a purge.
+    if not get_owned_character(character_id, user.id):
+        return _missing()
     return JSONResponse({'error': '请更新 App，使用带管理凭证和永久删除确认的新接口'}, status_code=409)
+
+
+@router.post('/characters/{character_id}/delete')
+def delete_owned_character(character_id: str, data: dict, user: auth.User = Depends(auth.current_user)):
+    """主人确认名字后，走现有的永久删除。"""
+    char = get_owned_character(character_id, user.id)
+    if not char:
+        return _missing()
+    if (data.get('confirm_name') or '') != char['name']:
+        return JSONResponse({'error': '确认名字不匹配'}, status_code=400)
+    from character_deletion import PurgeBlocked, purge_character
+    try:
+        return purge_character(character_id, uuid.uuid4())
+    except PurgeBlocked as exc:
+        return JSONResponse({'error': str(exc)}, status_code=409)
 
 
 # ────────── 角色背景记忆 CRUD ──────────
 
 @router.get('/character_memory')
-def list_cm(character_id: str = DEFAULT_CHARACTER_ID):
+def list_cm(character_id: str = '', user: auth.User = Depends(auth.current_user)):
+    if not get_owned_character(character_id, user.id):
+        return _missing()
     items = list_character_memory(character_id)
     return JSONResponse({'memories': items, 'total': len(items)})
 
 
 @router.post('/character_memory')
-def add_cm(data: dict):
+def add_cm(data: dict, user: auth.User = Depends(auth.current_user)):
     content = (data.get('content') or '').strip()
     if not content:
         return JSONResponse({'error': '内容不能为空'}, status_code=400)
+    character_id = data.get('character_id') or ''
+    if not get_owned_character(character_id, user.id):
+        return _missing()
     new_id = add_character_memory(
-        character_id=data.get('character_id', DEFAULT_CHARACTER_ID),
+        character_id=character_id,
         content=content,
         category=data.get('category', '其他'),
         keywords=data.get('keywords', ''),
@@ -129,23 +145,29 @@ def add_cm(data: dict):
 
 
 @router.put('/character_memory/{mem_id}')
-def edit_cm(mem_id: int, data: dict):
-    if not update_character_memory(mem_id, data):
+def edit_cm(mem_id: int, data: dict, user: auth.User = Depends(auth.current_user)):
+    result = update_character_memory(mem_id, data, user.id)
+    if result is None:
         return JSONResponse({'error': 'nothing to update'}, status_code=400)
+    if not result:
+        return _missing()
     return JSONResponse({'ok': True})
 
 
 @router.delete('/character_memory/{mem_id}')
-def del_cm(mem_id: int):
-    delete_character_memory(mem_id)
+def del_cm(mem_id: int, user: auth.User = Depends(auth.current_user)):
+    if not delete_character_memory(mem_id, user.id):
+        return _missing()
     return JSONResponse({'ok': True})
 
 
 @router.post('/character_memory/test_recall')
-def test_recall_cm(data: dict):
+def test_recall_cm(data: dict, user: auth.User = Depends(auth.current_user)):
     query = data.get('query', '')
     limit = int(data.get('limit', 4))
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    character_id = data.get('character_id') or ''
+    if not get_owned_character(character_id, user.id):
+        return _missing()
     results = retrieve_character_memory(character_id, query, limit)
     return JSONResponse({
         'query': query, 'character_id': character_id,

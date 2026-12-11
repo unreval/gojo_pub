@@ -184,19 +184,29 @@ def count_char_diaries_total(character_id, user_id):
 # ══════════════════════════════════════════════════════════
 
 def add_diary_comment(diary_id, user_id, content):
+    """只给当前用户自己的、而且角色属于他的日记加评论。不属于他则返回 None。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
         '''INSERT INTO char_diary_comment (diary_id, user_id, content)
-           VALUES (%s, %s, %s) RETURNING id, created_at''',
-        (diary_id, user_id, content)
+           SELECT d.id, %s, %s
+           FROM char_diary d
+           JOIN characters c ON c.id = d.character_id AND c.owner_id = %s
+           WHERE d.id = %s AND d.user_id = %s
+           RETURNING id, created_at''',
+        (user_id, content, user_id, diary_id, user_id)
     )
-        new_id, created_at = cur.fetchone()
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return None
         conn.commit()
         cur.close()
         conn.close()
-        return new_id, created_at
+        return row[0], row[1]
     finally:
         conn.close()
 
@@ -321,11 +331,16 @@ def delete_user_diary(diary_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM diary_visit WHERE diary_id = %s', (diary_id,))
+        cur.execute(
+            '''DELETE FROM diary_visit
+               WHERE diary_id IN (SELECT id FROM user_diary WHERE id = %s AND user_id = %s)''',
+            (diary_id, user_id))
         cur.execute('DELETE FROM user_diary WHERE id = %s AND user_id = %s', (diary_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 

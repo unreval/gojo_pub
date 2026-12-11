@@ -93,16 +93,20 @@ def get_pending(user_id, character_id=None):
         conn.close()
 
 
-def mark_read(msg_ids):
+def mark_read(msg_ids, user_id):
     if not msg_ids:
-        return
+        return 0
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s)', (list(msg_ids),))
+        cur.execute(
+            'UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s) AND user_id = %s',
+            (list(msg_ids), user_id))
+        count = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        return count
     finally:
         conn.close()
 

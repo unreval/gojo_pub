@@ -7,9 +7,10 @@
     GET  /settings   返回所有可改项当前值（密钥打码）
     PUT  /settings   传 {key: value, ...} 只改传过来的
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+import auth
 import config
 from db import get_conn
 
@@ -47,7 +48,7 @@ def _mask(v: str) -> str:
 
 
 @router.get('/settings')
-def get_settings():
+def get_settings(user: auth.User = Depends(auth.current_user)):
     out = {}
     for key in ALLOWED:
         v = config.get_setting(key)
@@ -56,7 +57,7 @@ def get_settings():
 
 
 @router.put('/settings')
-def update_settings(data: dict):
+def update_settings(data: dict, user: auth.User = Depends(auth.current_user)):
     updated, rejected = [], []
     conn = get_conn()
     try:

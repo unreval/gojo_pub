@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from psycopg2.errors import LockNotAvailable, DeadlockDetected
 
+import auth
 from character_deletion import PurgeBlocked, get_receipt, purge_character
+from characters import get_owned_character
 from db import get_conn
 
 router = APIRouter()
@@ -63,11 +65,8 @@ def deletion_result(operation_id: uuid.UUID):
 
 
 @router.get('/characters/{character_id}/deletion-state')
-def deletion_state(character_id: str):
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute('SELECT 1 FROM character_tombstones WHERE character_id=%s', (character_id,))
-            return {'character_id': character_id, 'deleted': cur.fetchone() is not None}
-    finally:
-        conn.close()
+def deletion_state(character_id: str, user: auth.User = Depends(auth.current_user)):
+    # 墓碑没有主人。角色还在且属于当前用户才返回；其余情况一律 404，避免枚举已删除 id。
+    if not get_owned_character(character_id, user.id):
+        raise HTTPException(404, 'not found')
+    return {'character_id': character_id, 'deleted': False}

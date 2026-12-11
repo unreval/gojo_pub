@@ -17,14 +17,15 @@ import re
 import threading
 import traceback
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 
+import auth
 import tts
 from ai_client import chat_main, stream_main
 from character_lifecycle import character_work, source_scope
-from characters import get_character
-from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
+from characters import get_owned_character
+from config import EMOTIONS, TTS_PROVIDER
 from db import get_conn
 from memory_jobs import enqueue_private_extraction
 from prompt import build_system_blocks, log_cache_usage
@@ -269,15 +270,15 @@ _FALLBACK_POOL = [
 def _prepare_turn(data):
     """返回 (ctx, None)；或 (None, (payload, status)) 表示直接结束（参数错 / 角色忙）。"""
     user_text    = data.get('text', '')
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id      = data.get('user_id') or ''
+    character_id = data.get('character_id') or ''
 
     if not user_text:
         return None, ({'error': 'no input'}, 400)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user_id)
     if not char:
-        return None, ({'error': f'character {character_id} not found'}, 404)
+        return None, ({'error': 'not found'}, 404)
 
     # ★ 角色日程:他现在可能真的走不开(上课/出任务/洗澡)。
     # ★ 角色日程:他现在可能真的走不开(上课/出任务/洗澡)。
@@ -578,8 +579,10 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
 
 @router.post('/chat/text')
 @character_work
-def chat_text(data: dict):
+def chat_text(data: dict, user: auth.User = Depends(auth.current_user)):
     """一次性返回整轮回复。body 可带 "tts": false —— 不等语音，前端之后调 /tts/resynth。"""
+    data = dict(data)
+    data['user_id'] = user.id
     ctx, early = _prepare_turn(data)
     if early:
         return JSONResponse(early[0], status_code=early[1])
@@ -748,21 +751,26 @@ def _stream_turn(data, emit):
 
 
 @router.post('/chat/stream')
-def chat_stream(data: dict):
+def chat_stream(data: dict, user: auth.User = Depends(auth.current_user)):
     """流式版 /chat/text（SSE）。请求体和 /chat/text 相同。
 
     真正的工作在独立线程里跑完：用户中途退出页面，这一轮照样生成、存记忆，不会半截丢掉。
+    用户 id 在请求线程取出。工作线程只读这份普通字典，不碰请求对象。
     """
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    payload = dict(data)
+    payload['user_id'] = user.id
+    character_id = payload.get('character_id') or ''
+    if not get_owned_character(character_id, user.id):
+        return JSONResponse({'error': 'not found'}, status_code=404)
     q = queue.Queue()
 
-    def emit(event, payload):
-        q.put((event, payload))
+    def emit(event, payload_event):
+        q.put((event, payload_event))
 
     def work():
         with source_scope([character_id]):
             try:
-                _stream_turn(data, emit)
+                _stream_turn(payload, emit)
             except Exception as e:
                 traceback.print_exc()
                 emit('error', {'error': f'{type(e).__name__}: {e}'})
@@ -787,18 +795,18 @@ def chat_stream(data: dict):
 
 @router.post('/chat/proactive')
 @character_work
-def chat_proactive(data: dict):
-    user_id      = data.get('user_id', 'default')
+def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
+    user_id      = user.id
     task_title   = data.get('task_title', '')
     mode         = data.get('mode', 'remind')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    character_id = data.get('character_id') or ''
 
     if not task_title:
         return JSONResponse({'error': 'no task'}, status_code=400)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user_id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     if mode == 'remind':
         trigger = f'【系统触发：到提醒时间了】现在该主动提醒对方去做这件事："{task_title}"。语气慵懒又带点关心，1条气泡。'

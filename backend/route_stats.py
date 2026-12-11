@@ -7,22 +7,25 @@
 陪伴天数在 route_memory.py 的 GET /stats。这里曾经有一个同名接口，
 注册更晚，从来没生效过，已删掉。
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+import auth
 from db import get_conn
 
 router = APIRouter()
 
 
 @router.get('/characters_all')
-def list_all_characters():
-    """列出 characters 表里所有角色的基本信息,给日记列表这类"多角色"页面用。"""
+def list_all_characters(user: auth.User = Depends(auth.current_user)):
+    """只列出当前用户自己的角色。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
-        'SELECT id, name, avatar_url FROM characters ORDER BY created_at ASC, id ASC'
+        '''SELECT id, name, avatar_url FROM characters
+           WHERE owner_id = %s ORDER BY created_at ASC, id ASC''',
+        (user.id,)
     )
         rows = cur.fetchall()
         cur.close()

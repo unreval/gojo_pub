@@ -35,7 +35,7 @@ export default function DeleteCharacterModal({ target, onClose, onComplete }: {
         }
         const { data } = await axios.get(`${target.server}/character-deletion/capabilities`, { timeout: 10000 });
         if (data.protocol !== 'gojo-pub-character-delete-v1') throw new Error('此后端不支持本版永久删除');
-        if (!data.admin_configured) throw new Error('服务器需先配置 CHARACTER_DELETE_ADMIN_KEY');
+        if (!data.admin_configured) throw new Error('服务器还没打开永久删除');
         if (mounted) {
           setReady(true); setServerIdentity(data.server_id); setRetry(!!state);
           if (state) setConfirmedId(target.id);

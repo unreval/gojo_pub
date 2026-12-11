@@ -88,8 +88,13 @@ def test_auth_old_routes_and_exact_confirmation(database):
     from route_character import router
     from route_character_deletion import router as deletion_router
     app=FastAPI();app.include_router(router);app.include_router(deletion_router);client=TestClient(app)
-    seed_char();op=str(uuid.uuid4());body={'operation_id':op,'confirmed_character_id':'gojo','confirm_all_users':True}
-    for legacy in ['/characters/gojo','/character/gojo']: assert client.delete(legacy).status_code==409
+    import auth
+    reg = auth.register(auth.create_invite(1, 1, 't'), 'del_owner', 'password12')
+    owner_headers = {'Authorization': 'Bearer ' + reg['token']}
+    seed_char();execute('UPDATE characters SET owner_id=%s WHERE id=%s', (reg['user']['id'], 'gojo'))
+    op=str(uuid.uuid4());body={'operation_id':op,'confirmed_character_id':'gojo','confirm_all_users':True}
+    for legacy in ['/characters/gojo','/character/gojo']:
+        assert client.delete(legacy, headers=owner_headers).status_code==409
     assert client.post('/characters/gojo/permanent-deletion',json=body).status_code==403
     assert client.post('/characters/gojo/permanent-deletion',json={**body,'user_id':'admin'}).status_code==403
     assert client.post('/characters/gojo/permanent-deletion',json=body,
@@ -102,10 +107,11 @@ def test_auth_old_routes_and_exact_confirmation(database):
     assert client.post('/characters/gojo/permanent-deletion',json={**body,'confirmed_character_id':'Gojo'},headers=headers).status_code==400
     assert client.post('/characters/gojo/permanent-deletion',json=body,headers=headers).status_code==200
     assert client.get('/character-deletions/'+op,headers=headers).json()['status']=='deleted'
-    import auth
-    reg = auth.register(auth.create_invite(1, 1, 't'), 'del_owner', 'password12')
-    assert client.post('/characters', json={'id':'gojo','name':'new','core_prompt':'x'},
-                       headers={'Authorization': 'Bearer ' + reg['token']}).status_code==409
+    created = client.post('/characters', json={'id':'gojo','name':'new','core_prompt':'x'},
+                          headers=owner_headers)
+    assert created.status_code==200
+    assert created.json()['id'].startswith('c_') and created.json()['id'] != 'gojo'
+    assert execute("SELECT count(*) FROM characters WHERE id='gojo'", fetch=True)==[(0,)]
 
 
 def test_idempotency_and_unknown_operation(database):

@@ -48,7 +48,7 @@ def create_task(user_id, title, category='个人', due_date=None, due_time=None,
         conn.close()
 
 
-def update_task(task_id, fields):
+def update_task(task_id, user_id, fields):
     cols = []
     vals = []
     for k in ['title', 'category', 'due_date', 'due_time', 'reminder_minutes', 'completed',
@@ -57,28 +57,31 @@ def update_task(task_id, fields):
             cols.append(f'{k} = %s')
             vals.append(fields[k])
     if not cols:
-        return False
-    vals.append(task_id)
+        return None
+    vals.extend([task_id, user_id])
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE tasks SET {", ".join(cols)} WHERE id = %s', vals)
+        cur.execute(f'UPDATE tasks SET {", ".join(cols)} WHERE id = %s AND user_id = %s', vals)
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
-        return True
+        return ok
     finally:
         conn.close()
 
 
-def delete_task(task_id):
+def delete_task(task_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM tasks WHERE id = %s', (task_id,))
+        cur.execute('DELETE FROM tasks WHERE id = %s AND user_id = %s', (task_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 

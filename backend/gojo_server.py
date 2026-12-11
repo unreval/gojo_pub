@@ -6,7 +6,7 @@
 """
 import os
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import auth
@@ -144,23 +144,25 @@ async def startup():
 
 
 # ── 注册路由 ──
+# 永久删除那组接口不套登录：只拿删除凭证的调用还要能用（见权限矩阵「待决定」第 2 条）。
+_login = [Depends(auth.current_user)]
 app.include_router(auth_router)
-app.include_router(character_router)
+app.include_router(character_router, dependencies=_login)
 app.include_router(character_deletion_router)
-app.include_router(avatar_router)
-app.include_router(chat_router)
-app.include_router(image_router)
-app.include_router(tts_router)
-app.include_router(diary_router)
-app.include_router(memory_router)
-app.include_router(tasks_router)
-app.include_router(accounting_router)
-app.include_router(period_router)
-app.include_router(proactive_router)
-app.include_router(stats_router)
-app.include_router(config_router)
-app.include_router(settings_router)
-app.include_router(courses_router)
+app.include_router(avatar_router, dependencies=_login)
+app.include_router(chat_router, dependencies=_login)
+app.include_router(image_router, dependencies=_login)
+app.include_router(tts_router, dependencies=_login)
+app.include_router(diary_router, dependencies=_login)
+app.include_router(memory_router, dependencies=_login)
+app.include_router(tasks_router, dependencies=_login)
+app.include_router(accounting_router, dependencies=_login)
+app.include_router(period_router, dependencies=_login)
+app.include_router(proactive_router, dependencies=_login)
+app.include_router(stats_router, dependencies=_login)
+app.include_router(config_router, dependencies=_login)
+app.include_router(settings_router, dependencies=_login)
+app.include_router(courses_router, dependencies=_login)
 
 @app.get('/health')
 async def health():

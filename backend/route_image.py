@@ -18,8 +18,10 @@ import ai_client
 import config
 import route_chat
 from character_lifecycle import character_work
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+
+import auth
 
 from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
@@ -31,7 +33,7 @@ from user_memory import (
     update_chat_days,
 )
 from memory_jobs import enqueue_private_extraction
-from characters import get_character
+from characters import get_owned_character
 from tasks import (
     find_duplicate_task,
     find_and_delete_tasks_by_keyword,
@@ -107,7 +109,7 @@ def _extract_pending_tx(result: dict, user_id: str):
 
 @router.post('/chat/image')
 @character_work
-def chat_image(data: dict):
+def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     """
     接收图片（base64）+ 可选文字（caption），让 Claude Vision 识别后回复。
     请求体：
@@ -119,8 +121,11 @@ def chat_image(data: dict):
       "text": "看这个！"              // 可选 caption
     }
     """
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
+    user_id      = user.id
+    character_id = data.get('character_id') or ''
+    char = get_owned_character(character_id, user_id)
+    if not char:
+        return JSONResponse({'error': 'not found'}, status_code=404)
     image_b64    = data.get('image_base64', '')
     media_type   = data.get('media_type', 'image/jpeg')
     user_text    = (data.get('text') or '').strip()
@@ -140,9 +145,9 @@ def chat_image(data: dict):
     if not images:
         return JSONResponse({'error': 'no image'}, status_code=400)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user_id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     total_days = update_chat_days(user_id)
     short_memories = get_short_memory(user_id, 6, character_id)

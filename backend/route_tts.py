@@ -8,11 +8,12 @@
 /rag/status  ：看向量检索有没有启用
 /rag/backfill：启用 RAG 后，把历史记忆补上向量（一次性，可重复调）
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+import auth
 import config
-from characters import get_character
+from characters import get_owned_character
 from tts import tts_to_b64
 import memory_search
 
@@ -20,7 +21,7 @@ router = APIRouter()
 
 
 @router.post('/tts/resynth')
-def resynth(data: dict):
+def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
     """请求体：{ text: 日语原文, character_id: 'gojo', emotion: '平静'(可选) }"""
     text = (data.get('text') or '').strip()
     character_id = data.get('character_id') or ''
@@ -29,9 +30,9 @@ def resynth(data: dict):
     if not text:
         return JSONResponse({'error': 'no text'}, status_code=400)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user.id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     # ★ 角色没单独配音色时，回退到设置页里的全局默认 FISH_VOICE_ID
     voice_id = (char.get('voice_id') or '').strip()
@@ -56,7 +57,7 @@ def resynth(data: dict):
 
 
 @router.get('/rag/status')
-def rag_status():
+def rag_status(user: auth.User = Depends(auth.current_user)):
     return JSONResponse({
         'use_rag': memory_search._use_rag(),
         'vector_ready': memory_search.is_vector_ready(),
@@ -68,6 +69,6 @@ def rag_status():
 
 
 @router.post('/rag/backfill')
-def rag_backfill(data: dict = None):
+def rag_backfill(data: dict = None, user: auth.User = Depends(auth.current_user)):
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

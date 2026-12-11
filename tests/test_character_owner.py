@@ -45,8 +45,10 @@ def test_new_character_owner_is_current_user(database):
         headers={'Authorization': 'Bearer ' + first['token']},
     )
     assert created.status_code == 200
-    assert created.json()['id'] == 'from-client'
-    assert _rows('SELECT owner_id FROM characters WHERE id = %s', ('from-client',)) == [
+    new_id = created.json()['id']
+    assert new_id.startswith('c_') and len(new_id) == 14
+    assert new_id != 'from-client'
+    assert _rows('SELECT owner_id FROM characters WHERE id = %s', (new_id,)) == [
         (first['user']['id'],)
     ]
     assert client.post(

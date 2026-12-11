@@ -18,8 +18,11 @@
   POST /diary/char/{character_id}/write_now      —— 立刻让他写一篇（测试用）
   POST /diary/peek_now                           —— 立刻让他偷看一次（测试用）
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+
+import auth
+from characters import get_owned_character
 
 from config import DEFAULT_CHARACTER_ID
 import db_diary
@@ -34,18 +37,27 @@ DEFAULT_USER = 'user_mofpiyd7442ia7'
 # ─────────── 他的日记 ───────────
 
 @router.get('/diary/char/{character_id}')
-def get_char_diary(character_id: str, user_id: str = DEFAULT_USER):
-    diaries = db_diary.list_char_diaries(character_id, user_id, limit=50)
+def _missing():
+    return JSONResponse({'error': 'not found'}, status_code=404)
+
+
+def get_char_diary(character_id: str, user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    if not get_owned_character(character_id, user.id):
+        return _missing()
+    diaries = db_diary.list_char_diaries(character_id, user.id, limit=50)
     return JSONResponse({'diaries': diaries})
 
 
 @router.post('/diary/char/{diary_id}/comment')
-def comment_char_diary(diary_id: int, data: dict):
-    user_id = data.get('user_id', DEFAULT_USER)
+def comment_char_diary(diary_id: int, data: dict, user: auth.User = Depends(auth.current_user)):
     content = (data.get('content') or '').strip()
     if not content:
         return JSONResponse({'error': 'empty comment'}, status_code=400)
-    cid, created_at = db_diary.add_diary_comment(diary_id, user_id, content)
+    saved = db_diary.add_diary_comment(diary_id, user.id, content)
+    if not saved:
+        return _missing()
+    cid, created_at = saved
+    user_id = user.id
 
     # ★ C 记忆闭环:留言这件事本身要进 bond(角色以后聊天时能自然引用)
     try:
@@ -54,7 +66,9 @@ def comment_char_diary(diary_id: int, data: dict):
         conn = get_conn()
         try:
             cur = conn.cursor()
-            cur.execute('SELECT character_id FROM char_diary WHERE id = %s', (diary_id,))
+            cur.execute(
+                'SELECT character_id FROM char_diary WHERE id = %s AND user_id = %s',
+                (diary_id, user_id))
             row = cur.fetchone()
             cur.close()
             conn.close()
@@ -74,14 +88,14 @@ def comment_char_diary(diary_id: int, data: dict):
 # ─────────── 你的日记 ───────────
 
 @router.get('/diary/user')
-def get_user_diary(user_id: str = DEFAULT_USER):
-    diaries = db_diary.list_user_diaries(user_id, limit=50)
+def get_user_diary(user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    diaries = db_diary.list_user_diaries(user.id, limit=50)
     return JSONResponse({'diaries': diaries})
 
 
 @router.post('/diary/user')
-def create_user_diary(data: dict):
-    user_id    = data.get('user_id', DEFAULT_USER)
+def create_user_diary(data: dict, user: auth.User = Depends(auth.current_user)):
+    user_id    = user.id
     content    = (data.get('content') or '').strip()
     visibility = data.get('visibility', 'open')
     password   = data.get('password') or None
@@ -92,47 +106,56 @@ def create_user_diary(data: dict):
 
 
 @router.put('/diary/user/{diary_id}')
-def edit_user_diary(diary_id: int, data: dict):
-    user_id = data.get('user_id', DEFAULT_USER)
+def edit_user_diary(diary_id: int, data: dict, user: auth.User = Depends(auth.current_user)):
     fields = {}
     for k in ('content', 'visibility', 'password'):
-        if k in data:
+        if k in data and k != 'user_id':
             fields[k] = data[k]
-    ok = db_diary.update_user_diary(diary_id, user_id, fields)
+    if not fields:
+        return JSONResponse({'error': 'nothing to update'}, status_code=400)
+    ok = db_diary.update_user_diary(diary_id, user.id, fields)
+    if not ok:
+        return _missing()
     return JSONResponse({'ok': ok})
 
 
 @router.post('/diary/user/{diary_id}/password')
-def set_diary_password(diary_id: int, data: dict):
-    user_id = data.get('user_id', DEFAULT_USER)
+def set_diary_password(diary_id: int, data: dict, user: auth.User = Depends(auth.current_user)):
     new_pw  = data.get('password', '')   # 空串=取消上锁
-    ok = db_diary.change_diary_password(diary_id, user_id, new_pw)
+    ok = db_diary.change_diary_password(diary_id, user.id, new_pw)
+    if not ok:
+        return _missing()
     return JSONResponse({'ok': ok})
 
 
 @router.delete('/diary/user/{diary_id}')
-def remove_user_diary(diary_id: int, user_id: str = DEFAULT_USER):
-    db_diary.delete_user_diary(diary_id, user_id)
+def remove_user_diary(diary_id: int, user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    if not db_diary.delete_user_diary(diary_id, user.id):
+        return _missing()
     return JSONResponse({'ok': True})
 
 
 # ─────────── 日记本名字（A+C）───────────
 
 @router.get('/diary/book/{owner}')
-def get_book(owner: str, user_id: str = DEFAULT_USER):
+def get_book(owner: str, user: auth.User = Depends(auth.current_user), user_id: str = ''):
     """取日记本名字。owner='user'=你那本；owner=角色id=他那本。"""
     if owner == 'user':
         default = '我的日记'
     else:
+        if not get_owned_character(owner, user.id):
+            return _missing()
         default = f'{owner}的日记'
-    info = db_diary.get_book_title(user_id, owner, default)
+    info = db_diary.get_book_title(user.id, owner, default)
     return JSONResponse(info)
 
 
 @router.put('/diary/book/{owner}')
-def rename_book(owner: str, data: dict):
+def rename_book(owner: str, data: dict, user: auth.User = Depends(auth.current_user)):
     """改名（你手动改；他那本你也能改）。"""
-    user_id = data.get('user_id', DEFAULT_USER)
+    if owner != 'user' and not get_owned_character(owner, user.id):
+        return _missing()
+    user_id = user.id
     title = (data.get('title') or '').strip()
     if not title:
         return JSONResponse({'error': 'empty title'}, status_code=400)
@@ -143,18 +166,20 @@ def rename_book(owner: str, data: dict):
 # ─────────── 补偿 & 调试 ───────────
 
 @router.post('/diary/catch_up')
-def catch_up(data: dict):
-    user_id      = data.get('user_id', DEFAULT_USER)
-    character_id = data.get('character_id', 'gojo')
-    result = diary_scheduler.catch_up(user_id, character_id)
+def catch_up(data: dict, user: auth.User = Depends(auth.current_user)):
+    character_id = data.get('character_id') or ''
+    if character_id and not get_owned_character(character_id, user.id):
+        return _missing()
+    result = diary_scheduler.catch_up(user.id, character_id)
     return JSONResponse(result)
 
 
 @router.post('/diary/char/{character_id}/write_now')
-def write_now(character_id: str, data: dict):
+def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.current_user)):
     """测试用：立刻让他写一篇。"""
-    user_id = data.get('user_id', DEFAULT_USER)
-    r = diary_engine.generate_char_diary(character_id, user_id)
+    if not get_owned_character(character_id, user.id):
+        return _missing()
+    r = diary_engine.generate_char_diary(character_id, user.id)
     if not r:
         return JSONResponse({'ok': False, 'error': 'generate failed'})
     did, content, emotion = r
@@ -162,11 +187,12 @@ def write_now(character_id: str, data: dict):
 
 
 @router.post('/diary/peek_now')
-def peek_now(data: dict):
+def peek_now(data: dict, user: auth.User = Depends(auth.current_user)):
     """测试用：立刻让他偷看一次你的日记。"""
-    user_id      = data.get('user_id', DEFAULT_USER)
-    character_id = data.get('character_id', 'gojo')
-    r = diary_engine.peek_user_diary(character_id, user_id)
+    character_id = data.get('character_id') or ''
+    if not get_owned_character(character_id, user.id):
+        return _missing()
+    r = diary_engine.peek_user_diary(character_id, user.id)
     if not r:
         return JSONResponse({'ok': False, 'note': '没有可看的日记（你还没写，或他都看过了）'})
     _visited, diary_id, unlocked = r
