@@ -14,8 +14,9 @@
   - anthropic SDK 会自动读 ANTHROPIC_BASE_URL 环境变量,支持中转
 """
 import os
-import anthropic
+import ai_client
 import config
+import route_chat
 from character_lifecycle import character_work
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -24,7 +25,6 @@ from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
 from db import get_conn
 from utils import ingest_model_output, finalize_user_messages
-from tts import tts_to_b64
 from prompt import build_system_blocks, log_cache_usage
 from user_memory import (
     save_short_memory, get_short_memory,
@@ -71,9 +71,7 @@ def _get_claude_client():
             else:
                 base_url = ds_base
     
-    if base_url:
-        return anthropic.Anthropic(api_key=key, base_url=base_url, timeout=60)
-    return anthropic.Anthropic(api_key=key, timeout=60)
+    return ai_client.anthropic_client(key, base_url or None)
 
 
 def _get_main_model():
@@ -254,8 +252,7 @@ def chat_image(data: dict):
         enqueue_private_extraction(user_id, user_text, full_jp, character_id)
 
     voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
+    route_chat._attach_audio(msgs, emotion, voice_id)
 
     kind = 'video' if is_video else 'image'
     print(f'[TTS:{TTS_PROVIDER}] {character_id} {kind}({len(images)}帧) emotion={emotion} segs={len(msgs)}')

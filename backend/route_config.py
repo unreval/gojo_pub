@@ -36,7 +36,6 @@ def config_status():
         'anthropic_key': has('ANTHROPIC_KEY'),
         # TTS key 的变量名不同项目叫法不一，这里把常见几种都查一遍
         'tts_key': has('FISH_KEY', 'FISH_API_KEY', 'FISH_AUDIO_KEY', 'TTS_KEY', 'TTS_API_KEY'),
-        'groq_key': has('GROQ_KEY'),
         'database': db_ok,
         'default_character': getattr(cfg, 'DEFAULT_CHARACTER_ID', 'gojo'),
     })

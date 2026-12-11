@@ -80,12 +80,6 @@ def init_all():
         init_deletion_guards()
         seed_all_characters()
 
-        # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
-        try:
-            migrate_two_level()
-        except Exception as e:
-            print(f'[startup] 两级召回迁移跳过：{e}')
-
         # RAG（可选，没配就自动退回关键词检索）
         try:
             import memory_search
@@ -126,6 +120,8 @@ def start_background_jobs():
 
 @app.on_event('startup')
 async def startup():
+    import anyio
+    anyio.to_thread.current_default_thread_limiter().total_tokens = int(os.environ.get('WEB_THREADS', '100'))
     init_all()
     if config.RUN_BACKGROUND_JOBS == '1':
         start_background_jobs()
