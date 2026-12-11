@@ -28,15 +28,6 @@ def register_push(data: dict):
     return JSONResponse({'ok': True})
 
 
-@router.post('/push/debug')
-def push_debug(data: dict):
-    """前端把推送注册每一步发来，打进日志方便排查。"""
-    user_id = data.get('user_id', DEFAULT_USER)
-    step = data.get('step', '')
-    print(f'[pushDebug][{user_id}] {step}')
-    return JSONResponse({'ok': True})
-
-
 @router.get('/proactive/pending')
 def pending(user_id: str = DEFAULT_USER, character_id: str = None):
     msgs = proactive_msg.get_pending(user_id, character_id)
