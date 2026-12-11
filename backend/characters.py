@@ -12,27 +12,8 @@ from db import get_conn
 
 
 def seed_all_characters():
-    """角色现在都在 App 里创建，不再从代码文件夹预置。
-    这里只保证 DB 里至少有一个默认角色，新用户开箱能用。"""
-    import config
-    conn = get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT (SELECT COUNT(*) FROM characters) + (SELECT COUNT(*) FROM character_tombstones)')
-        if cur.fetchone()[0] == 0:
-            cur.execute(
-            '''INSERT INTO characters (id, name, name_en, voice_id, core_prompt, greeting)
-               VALUES (%s, %s, %s, %s, %s, %s)''',
-            (config.DEFAULT_CHARACTER_ID, 'AI助手', 'Assistant', '',
-             '你是一个AI助手，性格温和、乐于助人。\n说话风格：简洁自然，像朋友聊天。',
-             '你好，今天想聊什么？')
-        )
-            print(f'[seed] 已创建默认角色 {config.DEFAULT_CHARACTER_ID}（可在 App 里编辑或新建更多）')
-        conn.commit()
-        cur.close()
-        conn.close()
-    finally:
-        conn.close()
+    """不再自动创建角色。每个角色从创建起就有主人，不存在没有 owner_id 的行。"""
+    return
 
 
 # 兼容 gojo_server.py 的旧入口

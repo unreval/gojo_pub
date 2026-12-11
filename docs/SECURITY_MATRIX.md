@@ -23,7 +23,7 @@
 | GET | `/redoc` | 无 | 公开（S6 起默认关闭） | 框架文档页，随 /docs 关闭 |
 | GET | `/openapi.json` | 无 | 公开（S6 起默认关闭） | 框架 schema，随文档页关闭 |
 | GET | `/characters` | 无 | 登录 | 只返回 owner_id = 当前用户的角色 |
-| POST | `/characters` | body 里的 id（无 user_id） | 登录 | 忽略客户端 id，服务器生成 c_+12hex；owner_id = 当前用户 |
+| POST | `/characters` | Authorization 令牌（客户端 id 仍会写入，S3 再忽略） | 登录 | 忽略客户端 id，服务器生成 c_+12hex；owner_id = 当前用户 |
 | GET | `/characters/{character_id}` | path 的角色 id | 登录 | get_owned_character；不存在或不属于他都 404 |
 | PUT | `/characters/{character_id}` | path 的角色 id | 登录 | UPDATE ... WHERE id AND owner_id |
 | DELETE | `/characters/{character_id}` | path 的角色 id | 登录 | 先确认归属，现有接口仍返回 409，真正删除走 POST /characters/{id}/delete |

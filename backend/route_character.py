@@ -1,6 +1,8 @@
 """角色 & 角色背景记忆路由"""
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+
+import auth
 from config import DEFAULT_CHARACTER_ID
 from db import get_conn
 from characters import (
@@ -31,8 +33,9 @@ def get_character_detail(character_id: str):
 # ────────── 新建 / 修改角色（★ 新增）──────────
 
 @router.post('/characters')
-def create_character(data: dict):
-    """新建角色。已存在同 id 则覆盖更新（upsert），重复跑脚本也安全。"""
+def create_character(data: dict, user: auth.User = Depends(auth.current_user)):
+    """新建角色。已存在同 id 则覆盖更新（upsert），重复跑脚本也安全。
+    owner_id 只取当前登录用户，不看请求里的 user_id。"""
     cid = (data.get('id') or '').strip()
     name = (data.get('name') or '').strip()
     core_prompt = (data.get('core_prompt') or '').strip()
@@ -47,8 +50,8 @@ def create_character(data: dict):
             cur.close(); conn.close()
             return JSONResponse({'error': '此ID已删除或保留，请使用新ID创建角色'}, status_code=409)
         cur.execute(
-        '''INSERT INTO characters (id, name, name_en, avatar_url, voice_id, core_prompt, greeting)
-           VALUES (%s, %s, %s, %s, %s, %s, %s)
+        '''INSERT INTO characters (id, name, name_en, avatar_url, voice_id, core_prompt, greeting, owner_id)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (id) DO UPDATE SET
              name = EXCLUDED.name,
              name_en = EXCLUDED.name_en,
@@ -57,7 +60,7 @@ def create_character(data: dict):
              core_prompt = EXCLUDED.core_prompt,
              greeting = EXCLUDED.greeting''',
         (cid, name, data.get('name_en'), data.get('avatar_url'),
-         data.get('voice_id'), core_prompt, data.get('greeting'))
+         data.get('voice_id'), core_prompt, data.get('greeting'), user.id)
     )
         conn.commit()
         cur.close()

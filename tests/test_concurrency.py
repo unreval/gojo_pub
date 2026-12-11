@@ -23,8 +23,8 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
     try:
         cur = conn.cursor()
         cur.execute(
-            """INSERT INTO characters (id, name, core_prompt)
-               VALUES ('default', '助手', 'test')
+            """INSERT INTO characters (id, name, core_prompt, owner_id)
+               VALUES ('default', '助手', 'test', 'u-conc')
                ON CONFLICT (id) DO NOTHING"""
         )
         cur.execute(

@@ -144,9 +144,12 @@ def init_db():
         voice_id TEXT,
         core_prompt TEXT NOT NULL,
         greeting TEXT,
+        owner_id TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
         cur.execute("ALTER TABLE characters ADD COLUMN IF NOT EXISTS canon_lock TEXT DEFAULT ''")
+        cur.execute('ALTER TABLE characters ADD COLUMN IF NOT EXISTS owner_id TEXT')
+        cur.execute('ALTER TABLE characters ALTER COLUMN owner_id SET NOT NULL')
 
         cur.execute('''CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,

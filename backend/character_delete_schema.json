@@ -89,6 +89,7 @@
     "id",
     "name",
     "name_en",
+    "owner_id",
     "voice_id"
   ],
   "course_day_off": [

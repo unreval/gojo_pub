@@ -23,7 +23,7 @@ def execute(query, params=(), *, fetch=False):
 
 
 def seed_char(cid='gojo'):
-    execute('INSERT INTO characters (id,name,core_prompt) VALUES (%s,%s,%s)', (cid,'同名角色','test persona'))
+    execute('INSERT INTO characters (id,name,core_prompt,owner_id) VALUES (%s,%s,%s,%s)', (cid,'同名角色','test persona','u_owner'))
 
 
 def purge(cid='gojo', op=None, **kwargs):
@@ -102,7 +102,10 @@ def test_auth_old_routes_and_exact_confirmation(database):
     assert client.post('/characters/gojo/permanent-deletion',json={**body,'confirmed_character_id':'Gojo'},headers=headers).status_code==400
     assert client.post('/characters/gojo/permanent-deletion',json=body,headers=headers).status_code==200
     assert client.get('/character-deletions/'+op,headers=headers).json()['status']=='deleted'
-    assert client.post('/characters',json={'id':'gojo','name':'new','core_prompt':'x'}).status_code==409
+    import auth
+    reg = auth.register(auth.create_invite(1, 1, 't'), 'del_owner', 'password12')
+    assert client.post('/characters', json={'id':'gojo','name':'new','core_prompt':'x'},
+                       headers={'Authorization': 'Bearer ' + reg['token']}).status_code==409
 
 
 def test_idempotency_and_unknown_operation(database):
