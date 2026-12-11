@@ -114,20 +114,20 @@ PLANNED_NEW = []
 AUDIT = '''
 ## 后台入口
 
-这些入口不走 HTTP 令牌。执行前用 `ownership.owner_matches` 确认角色的 `owner_id` 等于任务里的 `user_id`，否则跳过并记一条日志。
+这些入口不走 HTTP 令牌。执行前用 `ownership.owner_matches` 确认角色的 `owner_id` 等于任务里的 `user_id`，否则跳过并记一条日志。写日记、主动消息和推送之前还会看 `users.disabled`，停用账号直接跳过。
 
 | 入口 | user_id 从哪来 | character_id 从哪来 | 执行前的核对 |
 |---|---|---|---|
 | `backend/worker.py` | 自己没有。调用 `init_all()` 和 `start_background_jobs()` | 同上 | 不读私人数据 |
-| `diary_scheduler._tick` | 写死的 `TARGET_USER` | `list_characters()` 的全部角色，逐个核对 | 对不上就跳过该角色的日程、日记、偷看和留言反应 |
+| `diary_scheduler._tick` | 写死的 `TARGET_USER` | `list_characters()` 的全部角色，逐个核对 | `user_is_active` 为假则整轮返回；账号有效时对不上主人就跳过该角色 |
 | `diary_scheduler.catch_up` | 参数，缺省仍是 `TARGET_USER` | 参数，缺省 `DIARY_CHARACTER` | 入口先核对 |
-| `diary_engine.generate_char_diary` / `peek_user_diary` | 调用方传入 | 调用方传入 | 函数入口再核对一次。写入在 `@character_work` 里 |
-| `proactive_scheduler` 承诺 | `proactive_promise` 行上的 `user_id` | 同一行的 `character_id` | `_speak` 入口核对 |
-| `proactive_scheduler` 日程提醒 | `tasks` 行上的 `user_id` | `_pick_character_for`：先查并不存在的 `chat_history`，失败就退回全局 `DEFAULT_CHARACTER_ID` | `_speak` 入口核对。选角仍见待决定 4 |
+| `diary_engine.generate_char_diary` / `peek_user_diary` | 调用方传入 | 调用方传入 | 入口核对主人，账号停用则返回。写入在 `@character_work` 里 |
+| `proactive_scheduler` 承诺 | `proactive_promise` 行上的 `user_id` | 同一行的 `character_id` | `_speak` 核对主人，账号停用则跳过 |
+| `proactive_scheduler` 日程提醒 | `tasks` 行上的 `user_id` | `_pick_character_for`：先查并不存在的 `chat_history`，失败就退回全局 `DEFAULT_CHARACTER_ID` | `_speak` 核对主人，账号停用则跳过。选角仍见待决定 4 |
 | `memory_jobs` 私人提取 | 入队时令牌用户 | 入队时的 `character_id` | `_run_job` 核对，对不上标记 `skipped`，不重试 |
 | `memory_jobs` 群提取 | 入队时的 `user_id` | 空；成员在 `extra_json` | 见待决定 6。现有删除护栏测试仍走这条路径 |
 | `route_chat._fire_relationship_update` | 请求线程写入的令牌用户 | 这一轮的 `character_id`。请求里起线程 | 线程入口核对，然后才 `process_turn` |
-| `maybe_write_diary_on_event` | 同上 | 同上。`threading.Thread` | 函数入口核对 |
+| `maybe_write_diary_on_event` | 同上 | 同上。`threading.Thread` | 入口核对主人，账号停用则返回 |
 | `chat_stream` 的工作线程 | 请求线程把 `user.id` 写进普通字典 | 请求线程先 `get_owned_character`，工作线程只读这份字典 | 不读请求对象 |
 
 ## 查询范围审计（S4）
@@ -151,10 +151,10 @@ AUDIT = '''
 | `prompt` 日程 | `tasks.user_id` 且 `due_date` 非空，只注入临近的几条。这张表没有 `character_id` |
 | `prompt` 承诺 | 聊天当时写入 `proactive_promise` 用的是令牌用户和当前角色 |
 | `bond_memory` / `rel_*` | 读写都带 `user_id` 和 `character_id`。`process_turn` 在 `@character_work` 里 |
-| `diary_engine` / `diary_scheduler` | 日记、偷看、留言按 `character_id` + `user_id`。排程先核对主人 |
-| `proactive_scheduler` | `_speak` 先核对主人，再读该用户该角色的短记忆和羁绊 |
+| `diary_engine` / `diary_scheduler` | 日记、偷看、留言按 `character_id` + `user_id`。排程先看账号是否停用，再核对主人 |
+| `proactive_scheduler` | `_speak` 先核对主人，账号停用则跳过，再读该用户该角色的短记忆和羁绊 |
 | `memory_jobs` | 行上有 `user_id` 和 `character_id`。没有去重键，见待决定 10 |
-| `push_notify` | `push_token` 按 `user_id`。带 `character_id` 时先过删除护栏。禁用账号的推送检查留到 S8 |
+| `push_notify` | `push_token` 按 `user_id`。发送前 `user_is_active`，停用则不推，令牌行保留。带 `character_id` 时先过删除护栏 |
 
 角色删除后的写入：`extract_and_save_memory`、`generate_char_diary`、`peek_user_diary`、`maybe_write_diary_on_event`、`process_turn`、`_speak` 都在 `@character_work` 里，连接带上 `gojo.source_characters`，墓碑触发器拦住晚到的 INSERT/UPDATE。另有一条测试：删除过程中私人记忆提取任务回来写 `long_memory`，删完后没有新行。
 
