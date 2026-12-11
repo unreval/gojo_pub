@@ -53,6 +53,26 @@ def save_token(user_id, token):
         conn.close()
 
 
+def delete_token(user_id, token) -> int:
+    """只删这一条、并且必须属于这个用户。别的人的设备不动。"""
+    if not user_id or not token:
+        return 0
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            'DELETE FROM push_token WHERE user_id=%s AND token=%s',
+            (user_id, token),
+        )
+        removed = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        return removed
+    finally:
+        conn.close()
+
+
 def get_tokens(user_id):
     conn = get_conn()
     try:

@@ -1,7 +1,7 @@
 // components/PendingTransactionCard.tsx
 // 聊天里检测到消费/收入时弹的确认卡片。
 // 账户、分类、金额、描述都可改。用户点"记账"才真正落库。
-import axios from 'axios';
+import { api } from '../services/api';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -85,7 +85,7 @@ export default function PendingTransactionCard({
 
     setBusy(true);
     try {
-      const res = await axios.post(`${SERVER_URL}/accounting/records`, {
+      const res = await api.post(`${SERVER_URL}/accounting/records`, {
         user_id: userId,
         account_id: accountId,
         type: transaction.type,

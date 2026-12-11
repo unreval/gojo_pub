@@ -5,7 +5,7 @@
 //   📖 她告诉过TA的（bond told，剧透与设定）
 //   🎭 TA的背景（character_memory，原作设定）
 // 交互：顶部切角色 · 点卡片修改 · 长按遗忘 · 背景模块可手动添加
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -23,7 +23,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { C, SERVER_URL, FIXED_USER_ID } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId } from '../../constants/theme';
 
 
 interface Character { id: string; name: string; avatar_url?: string | null; }
@@ -90,7 +90,7 @@ export default function MemoryScreen() {
 
   const loadChars = async () => {
     try {
-      const res = await axios.get(`${SERVER_URL}/characters`);
+      const res = await api.get(`${SERVER_URL}/characters`);
       const list: Character[] = res.data?.characters || [];
       setChars(list);
       if (list.length && !list.find(c => c.id === charId)) setCharId(list[0].id);
@@ -101,10 +101,10 @@ export default function MemoryScreen() {
   const loadMemories = async (cid: string) => {
     try {
       const [fRes, bRes, tRes, gRes] = await Promise.all([
-        axios.get(`${SERVER_URL}/long_memory?user_id=${FIXED_USER_ID}&character_id=${cid}`),
-        axios.get(`${SERVER_URL}/bond_memory?user_id=${FIXED_USER_ID}&character_id=${cid}&kind=between`),
-        axios.get(`${SERVER_URL}/bond_memory?user_id=${FIXED_USER_ID}&character_id=${cid}&kind=told`),
-        axios.get(`${SERVER_URL}/character_memory?character_id=${cid}`),
+        api.get(`${SERVER_URL}/long_memory?user_id=${activeUserId()}&character_id=${cid}`),
+        api.get(`${SERVER_URL}/bond_memory?user_id=${activeUserId()}&character_id=${cid}&kind=between`),
+        api.get(`${SERVER_URL}/bond_memory?user_id=${activeUserId()}&character_id=${cid}&kind=told`),
+        api.get(`${SERVER_URL}/character_memory?character_id=${cid}`),
       ]);
       setFacts(fRes.data?.memories || []);
       setBetween(bRes.data?.memories || []);
@@ -148,7 +148,7 @@ export default function MemoryScreen() {
               module === 'facts' ? `${SERVER_URL}/long_memory/${id}` :
               module === 'background' ? `${SERVER_URL}/character_memory/${id}` :
               `${SERVER_URL}/bond_memory/${id}`;
-            await axios.delete(url);
+            await api.delete(url);
             await loadMemories(charId);
           } catch (e: any) {
             Alert.alert('遗忘失败', e?.message ?? '请重试');
@@ -166,15 +166,15 @@ export default function MemoryScreen() {
     setSaving(true);
     try {
       if (editing.module === 'facts' && editing.id != null) {
-        await axios.put(`${SERVER_URL}/long_memory/${editing.id}`, { content, category: editing.category });
+        await api.put(`${SERVER_URL}/long_memory/${editing.id}`, { content, category: editing.category });
       } else if (editing.module === 'background') {
         if (editing.id != null) {
-          await axios.put(`${SERVER_URL}/character_memory/${editing.id}`, { content });
+          await api.put(`${SERVER_URL}/character_memory/${editing.id}`, { content });
         } else {
-          await axios.post(`${SERVER_URL}/character_memory`, { character_id: charId, content, category: '其他' });
+          await api.post(`${SERVER_URL}/character_memory`, { character_id: charId, content, category: '其他' });
         }
       } else if (editing.id != null) {
-        await axios.put(`${SERVER_URL}/bond_memory/${editing.id}`, { content });
+        await api.put(`${SERVER_URL}/bond_memory/${editing.id}`, { content });
       }
       setEditing(null);
       await loadMemories(charId);

@@ -2,7 +2,7 @@
 // ★ v2 修复:两个 modal 里的输入被键盘遮挡的问题
 //   —— 手动监听键盘高度,给 modalBox 加 marginBottom,MIUI 也稳
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -12,10 +12,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
 import ChibiSprite from '../../components/ChibiSprite';
-import { C, CATEGORIES, SERVER_URL } from '../../constants/theme';
+import { C, CATEGORIES, SERVER_URL, getCurrentUserId, scopedKey } from '../../constants/theme';
 
-const USER_ID_KEY  = 'gojo_user_id';
-const INSIGHT_CACHE_KEY = 'gojo_accounting_insight_v1';
+const insightKey = () => scopedKey('gojo_accounting_insight_v1');
 const INSIGHT_TTL_MS    = 30 * 60 * 1000;   // 30 分钟内不重复请求
 
 // ══════════════════════════════════════════════
@@ -74,7 +73,7 @@ const nowHHMM  = () => {
 
 // ══════════════════════════════════════════════
 export default function AccountingScreen() {
-  const [userId, setUserId] = useState<string>('default');
+  const [userId, setUserId] = useState<string>('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [records, setRecords]   = useState<Record[]>([]);
   const [filterAccountId, setFilterAccountId] = useState<number | null>(null); // null = 全部
@@ -91,7 +90,7 @@ export default function AccountingScreen() {
 
   // ── 拉取用户 ID ──
   useEffect(() => {
-    AsyncStorage.getItem(USER_ID_KEY).then(v => { if (v) setUserId(v); });
+    getCurrentUserId().then(setUserId);
   }, []);
 
   // ── 每次进 tab 刷新数据 + 五条悟短评 ──
@@ -106,8 +105,8 @@ export default function AccountingScreen() {
     setLoading(true);
     try {
       const [aRes, rRes] = await Promise.all([
-        axios.get(`${SERVER_URL}/accounts?user_id=${uid}`),
-        axios.get(`${SERVER_URL}/accounting/records?user_id=${uid}`),
+        api.get(`${SERVER_URL}/accounts?user_id=${uid}`),
+        api.get(`${SERVER_URL}/accounting/records?user_id=${uid}`),
       ]);
       const accs = aRes.data?.accounts || [];
       setAccounts(accs);
@@ -123,7 +122,7 @@ export default function AccountingScreen() {
   const loadInsight = async (uid: string) => {
     // 先看缓存
     try {
-      const raw = await AsyncStorage.getItem(INSIGHT_CACHE_KEY);
+      const raw = await AsyncStorage.getItem(insightKey());
       if (raw) {
         const c = JSON.parse(raw);
         if (c.ts && Date.now() - c.ts < INSIGHT_TTL_MS && c.userId === uid) {
@@ -135,11 +134,11 @@ export default function AccountingScreen() {
 
     setInsightLoading(true);
     try {
-      const res = await axios.get(`${SERVER_URL}/accounting/insights?user_id=${uid}`);
+      const res = await api.get(`${SERVER_URL}/accounting/insights?user_id=${uid}`);
       const data = res.data;
       if (data?.zh) {
         setInsight({ zh: data.zh, jp: data.jp || '' });
-        await AsyncStorage.setItem(INSIGHT_CACHE_KEY, JSON.stringify({
+        await AsyncStorage.setItem(insightKey(), JSON.stringify({
           zh: data.zh, jp: data.jp, ts: Date.now(), userId: uid,
         }));
       }
@@ -147,7 +146,7 @@ export default function AccountingScreen() {
   };
 
   const refreshInsight = async () => {
-    await AsyncStorage.removeItem(INSIGHT_CACHE_KEY);
+    await AsyncStorage.removeItem(insightKey());
     await loadInsight(userId);
   };
 
@@ -177,7 +176,7 @@ export default function AccountingScreen() {
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/accounting/records/${r.id}`);
+          await api.delete(`${SERVER_URL}/accounting/records/${r.id}`);
           await loadData(userId);
         } catch { Alert.alert('删除失败'); }
       }},
@@ -415,7 +414,7 @@ function AddRecordModal({
     setBusy(true);
     try {
       if (mode === 'transfer') {
-        await axios.post(`${SERVER_URL}/accounting/transfer`, {
+        await api.post(`${SERVER_URL}/accounting/transfer`, {
           user_id: userId,
           from_account_id: accountId,
           to_account_id: toAccountId,
@@ -424,7 +423,7 @@ function AddRecordModal({
           date, time,
         });
       } else {
-        await axios.post(`${SERVER_URL}/accounting/records`, {
+        await api.post(`${SERVER_URL}/accounting/records`, {
           user_id: userId,
           account_id: accountId,
           type: mode,
@@ -593,11 +592,11 @@ function AccountsManageModal({
     setBusy(true);
     try {
       if (editingId) {
-        await axios.put(`${SERVER_URL}/accounts/${editingId}`, {
+        await api.put(`${SERVER_URL}/accounts/${editingId}`, {
           name: name.trim(), initial_balance: bal, icon,
         });
       } else {
-        await axios.post(`${SERVER_URL}/accounts`, {
+        await api.post(`${SERVER_URL}/accounts`, {
           user_id: userId, name: name.trim(), initial_balance: bal, icon,
         });
       }
@@ -613,7 +612,7 @@ function AccountsManageModal({
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/accounts/${a.id}`);
+          await api.delete(`${SERVER_URL}/accounts/${a.id}`);
           onChanged();
         } catch { Alert.alert('删除失败'); }
       }},

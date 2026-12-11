@@ -31,6 +31,16 @@ def register_push(data: dict, user: auth.User = Depends(auth.current_user)):
     return JSONResponse({'ok': True})
 
 
+@router.post('/push/unregister')
+def unregister_push(data: dict, user: auth.User = Depends(auth.current_user)):
+    """退出登录时解除当前设备。只删属于当前用户的这一条令牌。"""
+    token = (data.get('token') or '').strip()
+    if not token:
+        return JSONResponse({'ok': False, 'error': 'no token'}, status_code=400)
+    removed = push_notify.delete_token(user.id, token)
+    return JSONResponse({'ok': True, 'removed': removed})
+
+
 @router.get('/proactive/pending')
 def pending(user: auth.User = Depends(auth.current_user), user_id: str = '',
             character_id: str = None):

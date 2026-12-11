@@ -2,7 +2,7 @@
 // 「他的日记」:手写信纸质感 + 日记本名字(他自己取,你也能改)+ 留言。
 //   ★ 不对称:你读他日记不留痕;只有你留言,他之后才会"发现"。
 // ★ v2 键盘修复:两个 modal(留言/改名)都加了手动键盘上抬
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFonts } from 'expo-font';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -12,7 +12,7 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
-import { SERVER_URL, FIXED_USER_ID } from '../../constants/theme';
+import { SERVER_URL, activeUserId } from '../../constants/theme';
 
 
 const HAND = 'LongCang';   // ★ 手写字体名,须与 assets/fonts/LongCang-Regular.ttf 对应
@@ -77,8 +77,8 @@ export default function HisDiaryScreen() {
   const load = async () => {
     try {
       const [bookRes, listRes] = await Promise.all([
-        axios.get(`${SERVER_URL}/diary/book/${cid}`, { params: { user_id: FIXED_USER_ID } }),
-        axios.get(`${SERVER_URL}/diary/char/${cid}`, { params: { user_id: FIXED_USER_ID } }),
+        api.get(`${SERVER_URL}/diary/book/${cid}`, { params: { user_id: activeUserId() } }),
+        api.get(`${SERVER_URL}/diary/char/${cid}`, { params: { user_id: activeUserId() } }),
       ]);
       setBookTitle(bookRes.data?.title || `${cid}的日记`);
       setDiaries(listRes.data?.diaries || []);
@@ -95,8 +95,8 @@ export default function HisDiaryScreen() {
     if (!commentFor || !commentText.trim()) return;
     setSubmitting(true);
     try {
-      await axios.post(`${SERVER_URL}/diary/char/${commentFor.id}/comment`, {
-        user_id: FIXED_USER_ID, content: commentText.trim(),
+      await api.post(`${SERVER_URL}/diary/char/${commentFor.id}/comment`, {
+        user_id: activeUserId(), content: commentText.trim(),
       });
       setCommentText(''); setCommentFor(null);
       await load();
@@ -108,7 +108,7 @@ export default function HisDiaryScreen() {
   const submitRename = async () => {
     if (!newTitle.trim()) return;
     try {
-      await axios.put(`${SERVER_URL}/diary/book/${cid}`, { user_id: FIXED_USER_ID, title: newTitle.trim() });
+      await api.put(`${SERVER_URL}/diary/book/${cid}`, { user_id: activeUserId(), title: newTitle.trim() });
       setRenaming(false); setNewTitle('');
       await load();
     } catch (e: any) { Alert.alert('改名失败', e?.message ?? '请重试'); }
@@ -120,8 +120,8 @@ export default function HisDiaryScreen() {
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/diary/char_entry/${d.id}`, {
-            params: { user_id: FIXED_USER_ID },
+          await api.delete(`${SERVER_URL}/diary/char_entry/${d.id}`, {
+            params: { user_id: activeUserId() },
           });
           await load();
         } catch (e: any) { Alert.alert('删除失败', e?.message ?? '请重试'); }
@@ -135,8 +135,8 @@ export default function HisDiaryScreen() {
       { text: '取消', style: 'cancel' },
       { text: '全部清空', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/diary/char/${cid}/all`, {
-            params: { user_id: FIXED_USER_ID },
+          await api.delete(`${SERVER_URL}/diary/char/${cid}/all`, {
+            params: { user_id: activeUserId() },
           });
           await load();
         } catch (e: any) { Alert.alert('清空失败', e?.message ?? '请重试'); }

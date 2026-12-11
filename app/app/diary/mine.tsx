@@ -3,7 +3,7 @@
 //   ★ 不对称:他偷看你日记必留访客记号;🔓=他"猜对密码"解开了私密篇(大事件)。
 // ★ v2 键盘修复:去掉 KeyboardAvoidingView,用手动监听键盘高度给 modal 加 marginBottom
 //   (MIUI/Redmi 上 KeyboardAvoidingView 的 'height' behavior 会怪异挤压 modal)
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFonts } from 'expo-font';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -12,7 +12,7 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
-import { SERVER_URL, FIXED_USER_ID } from '../../constants/theme';
+import { SERVER_URL, activeUserId } from '../../constants/theme';
 
 const HAND = 'LongCang';
 
@@ -76,9 +76,9 @@ export default function MyDiaryScreen() {
   const load = async () => {
     try {
       const [bookRes, listRes, charsRes] = await Promise.all([
-        axios.get(`${SERVER_URL}/diary/book/user`, { params: { user_id: FIXED_USER_ID } }),
-        axios.get(`${SERVER_URL}/diary/user`, { params: { user_id: FIXED_USER_ID } }),
-        axios.get(`${SERVER_URL}/characters_all`).catch(() => ({ data: { characters: [] } })),
+        api.get(`${SERVER_URL}/diary/book/user`, { params: { user_id: activeUserId() } }),
+        api.get(`${SERVER_URL}/diary/user`, { params: { user_id: activeUserId() } }),
+        api.get(`${SERVER_URL}/characters_all`).catch(() => ({ data: { characters: [] } })),
       ]);
       setBookTitle(bookRes.data?.title || '我的日记');
       setDiaries(listRes.data?.diaries || []);
@@ -102,8 +102,8 @@ export default function MyDiaryScreen() {
     if (locked && !password.trim()) { Alert.alert('提示', '私密日记要设个密码'); return; }
     setSubmitting(true);
     try {
-      await axios.post(`${SERVER_URL}/diary/user`, {
-        user_id: FIXED_USER_ID, content: content.trim(),
+      await api.post(`${SERVER_URL}/diary/user`, {
+        user_id: activeUserId(), content: content.trim(),
         visibility: locked ? 'locked' : 'open',
         password: locked ? password.trim() : null,
       });
@@ -116,7 +116,7 @@ export default function MyDiaryScreen() {
   const submitRename = async () => {
     if (!newTitle.trim()) return;
     try {
-      await axios.put(`${SERVER_URL}/diary/book/user`, { user_id: FIXED_USER_ID, title: newTitle.trim() });
+      await api.put(`${SERVER_URL}/diary/book/user`, { user_id: activeUserId(), title: newTitle.trim() });
       setRenaming(false); setNewTitle('');
       await load();
     } catch (e: any) { Alert.alert('改名失败', e?.message ?? '请重试'); }
@@ -127,7 +127,7 @@ export default function MyDiaryScreen() {
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/diary/user/${d.id}`, { params: { user_id: FIXED_USER_ID } });
+          await api.delete(`${SERVER_URL}/diary/user/${d.id}`, { params: { user_id: activeUserId() } });
           await load();
         } catch (e: any) { Alert.alert('删除失败', e?.message ?? '请重试'); }
       }},
@@ -138,7 +138,7 @@ export default function MyDiaryScreen() {
     if (d.visibility === 'locked') {
       Alert.alert('这篇是私密的', '要改成给他看,还是改密码?', [
         { text: '改成给他看', onPress: async () => {
-          await axios.post(`${SERVER_URL}/diary/user/${d.id}/password`, { user_id: FIXED_USER_ID, password: '' });
+          await api.post(`${SERVER_URL}/diary/user/${d.id}/password`, { user_id: activeUserId(), password: '' });
           await load();
         }},
         { text: '改密码', onPress: () => { setPwModalFor(d); setNewPw(''); } },
@@ -155,8 +155,8 @@ export default function MyDiaryScreen() {
   const submitNewPassword = async () => {
     if (!pwModalFor || !newPw.trim()) return;
     try {
-      await axios.post(`${SERVER_URL}/diary/user/${pwModalFor.id}/password`, {
-        user_id: FIXED_USER_ID, password: newPw.trim(),
+      await api.post(`${SERVER_URL}/diary/user/${pwModalFor.id}/password`, {
+        user_id: activeUserId(), password: newPw.trim(),
       });
       setPwModalFor(null); setNewPw('');
       await load();
@@ -169,8 +169,8 @@ export default function MyDiaryScreen() {
       { text: '取消', style: 'cancel' },
       { text: '全部清空', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/diary/user_all`, {
-            params: { user_id: FIXED_USER_ID },
+          await api.delete(`${SERVER_URL}/diary/user_all`, {
+            params: { user_id: activeUserId() },
           });
           await load();
         } catch (e: any) { Alert.alert('清空失败', e?.message ?? '请重试'); }

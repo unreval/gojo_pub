@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { api } from './api';
 import { beginDeletion, cleanupCharacter, deletionState, markDefinitiveFailure, markServerDeleted, normalizeServer, Scope } from './characterStorage';
 
 const inFlight = new Map<string, Promise<void>>();
@@ -26,7 +26,7 @@ async function performDeletion(scope: Scope, adminKey: string, operationId: stri
   const options = { timeout: 15000, headers: { 'X-Character-Delete-Key': adminKey } };
   let receipt;
   try {
-    receipt = (await axios.post(`${scope.server}/characters/${encodeURIComponent(scope.id)}/permanent-deletion`, {
+    receipt = (await api.post(`${scope.server}/characters/${encodeURIComponent(scope.id)}/permanent-deletion`, {
       operation_id: state.operationId, confirmed_character_id: scope.id, confirm_all_users: true,
     }, options)).data;
   } catch (error: any) {
@@ -42,7 +42,7 @@ async function performDeletion(scope: Scope, adminKey: string, operationId: stri
         : '本次删除已回滚。原数据已保留，可取消失败尝试并恢复聊天，或重试。');
     }
     try {
-      receipt = (await axios.get(`${scope.server}/character-deletions/${state.operationId}`, options)).data;
+      receipt = (await api.get(`${scope.server}/character-deletions/${state.operationId}`, options)).data;
     } catch {
       // Never persist or display Axios errors: their config contains credentials.
       throw new Error('删除结果未知。角色已暂停本机写入，请使用“查询／重试”继续同一操作。');

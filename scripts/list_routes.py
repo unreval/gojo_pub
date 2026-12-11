@@ -85,6 +85,7 @@ ROWS = [
     ('DELETE', '/period/record/{record_id}', 'path id；无归属', '登录', 'DELETE ... WHERE id AND user_id'),
     ('GET', '/period/status', 'query user_id', '登录', '只计算当前用户'),
     ('POST', '/push/register', 'body user_id，缺省写死的用户', '登录', '令牌归当前用户。退出时 POST /push/unregister 只删自己的这条'),
+    ('POST', '/push/unregister', 'Authorization 令牌', '登录', '只删除当前用户的这一条 push 令牌'),
     ('GET', '/proactive/pending', 'query user_id', '登录', '只拉当前用户的未读消息'),
     ('POST', '/proactive/read', 'body msg_ids', '登录', '只标记属于当前用户的消息'),
     ('POST', '/proactive/report_now', 'body user_id + character_id', '管理员', '只给管理员自己的角色生成'),
@@ -108,9 +109,7 @@ ROWS = [
     ('DELETE', '/course/day-off/{day_off_id}', 'path id；无归属', '登录', 'DELETE ... WHERE id AND user_id'),
 ]
 
-PLANNED_NEW = [
-    ('POST', '/push/unregister', 'Authorization 令牌', '登录', '只删除当前用户的这一条 push 令牌'),
-]
+PLANNED_NEW = []
 
 AUDIT = '''
 ## 后台入口

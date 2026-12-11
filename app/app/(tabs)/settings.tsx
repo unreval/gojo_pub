@@ -5,15 +5,16 @@
 //   - hint 改成功能描述不写具体模型名
 //   - 身份 ID 改成 TextInput 可编辑（换手机找回数据）
 //   - 不用 Alert.prompt（Android 不支持）
-import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
+import { api } from '../../services/api';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, SERVER_URL, FIXED_USER_ID, DEFAULT_SERVER_URL, setServerUrl } from '../../constants/theme';
+import { C, SERVER_URL, DEFAULT_SERVER_URL, setServerUrl } from '../../constants/theme';
+import { currentIsAdmin, currentUsername, logout } from '../../services/session';
 
 // 所有可改字段（和后端 route_settings.py 的 ALLOWED 对齐）
 const FIELDS = [
@@ -35,9 +36,10 @@ const FIELDS = [
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const admin = currentIsAdmin();
 
   const [urlInput, setUrlInput] = useState(SERVER_URL);
-  const [uidInput, setUidInput] = useState(FIXED_USER_ID);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState('');
 
@@ -51,7 +53,7 @@ export default function SettingsScreen() {
     if (!url) { setLoading(false); return; }
     setLoading(true);
     try {
-      const r = await axios.get(`${url}/settings`, { timeout: 10000 });
+      const r = await api.get(`${url}/settings`, { timeout: 10000 });
       const data = r.data || {};
       setRemote(data);
       setForm({ ...data });
@@ -60,15 +62,18 @@ export default function SettingsScreen() {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { loadSettings(); }, []);
+  useEffect(() => {
+    if (admin) loadSettings();
+    else setLoading(false);
+  }, [admin]);
 
   const testConnection = async () => {
     setTesting(true); setTestResult('');
     const url = urlInput.trim().replace(/\/+$/, '');
     if (!url) { setTestResult('❌ 请先填写后端地址'); setTesting(false); return; }
     try {
-      const r = await axios.get(`${url}/health`, { timeout: 8000 });
-      setTestResult(`✅ 连接正常（provider: ${r.data?.provider || '?'}）`);
+      const r = await api.get(`${url}/health`, { timeout: 8000 });
+      setTestResult(r.data?.ok ? '✅ 连接正常' : '✅ 已连上');
     } catch (e: any) {
       setTestResult(`❌ ${e?.message || '连接失败'}`);
     } finally { setTesting(false); }
@@ -128,7 +133,7 @@ export default function SettingsScreen() {
     try {
       const url = SERVER_URL.replace(/\/+$/, '');
       if (!url) { Alert.alert('错误', '请先在最上方填写并保存后端地址'); setSaving(false); return; }
-      const r = await axios.put(`${url}/settings`, payload, { timeout: 15000 });
+      const r = await api.put(`${url}/settings`, payload, { timeout: 15000 });
       const updated = r.data?.updated || [];
       Alert.alert('✅ 已保存', `更新了 ${updated.length} 项，立刻生效\n\n${updated.join('、')}`);
       await loadSettings();
@@ -173,14 +178,15 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        {loading ? (
+        {admin && loading ? (
           <View style={s.card}>
             <ActivityIndicator color={C.accent} />
             <Text style={[s.hint, { textAlign: 'center', marginTop: 10 }]}>
               加载后端配置中…{'\n'}连不上就先检查上面的地址（必须 https:// 开头）
             </Text>
           </View>
-        ) : (
+        ) : null}
+        {admin && !loading ? (
           <>
             {/* ── Provider ── */}
             <View style={s.card}>
@@ -237,36 +243,20 @@ export default function SettingsScreen() {
               <Text style={s.bigSaveText}>{saving ? '保存中…' : '保存到后端'}</Text>
             </TouchableOpacity>
           </>
-        )}
+        ) : null}
 
-        {/* ── 身份 ── */}
         <View style={s.card}>
-          <Text style={s.cardTitle}>身份</Text>
-          <Text style={s.hint}>
-            你的聊天记录、记忆都绑在这个 ID 上{'\n'}
-            换手机后填回老 ID → 点保存 → 重启 App 就能找回所有数据
-          </Text>
-          <TextInput
-            style={s.input}
-            value={uidInput}
-            onChangeText={setUidInput}
-            placeholder="user_xxxxxxxxxx"
-            placeholderTextColor={C.textMute}
-            autoCapitalize="none" autoCorrect={false}
-          />
-          {uidInput !== FIXED_USER_ID && uidInput.trim().length >= 5 ? (
-            <TouchableOpacity
-              style={[s.ghostBtn, { marginTop: 10, marginRight: 0 }]}
-              onPress={async () => {
-                const id = uidInput.trim();
-                await AsyncStorage.setItem('user_id', id);
-                await AsyncStorage.setItem('gojo_user_id', id);
-                Alert.alert('已保存', `ID 已切换为 ${id}\n关掉 App 重新打开即生效`);
-              }}
-            >
-              <Text style={s.ghostBtnText}>保存新 ID（重启生效）</Text>
-            </TouchableOpacity>
-          ) : null}
+          <Text style={s.cardTitle}>账号</Text>
+          <Text style={s.hint}>{currentUsername()}</Text>
+          <TouchableOpacity
+            style={[s.ghostBtn, { marginTop: 10, marginRight: 0 }]}
+            onPress={async () => {
+              await logout();
+              router.replace('/login');
+            }}
+          >
+            <Text style={s.ghostBtnText}>退出登录</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

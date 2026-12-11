@@ -4,14 +4,14 @@
 //   RN 的 Image 组件在某些 Android 版本会静默崩溃(整个屏幕白屏)。
 //   改用 emoji + 颜色区分,不影响功能。
 // ★ 每一步都加了 console.log,以后再出问题打开 adb logcat 或 Metro 就能立刻定位
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator, Platform, ScrollView, StatusBar,
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
-import { C, SERVER_URL, FIXED_USER_ID } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId } from '../../constants/theme';
 
 
 
@@ -42,14 +42,14 @@ export default function DiaryHomeScreen() {
     try {
       // 1. 先拉全部角色
       console.log('[diary/index] fetching /characters_all');
-      const charsRes = await axios.get(`${SERVER_URL}/characters_all`, { timeout: 8000 });
+      const charsRes = await api.get(`${SERVER_URL}/characters_all`, { timeout: 8000 });
       const allChars: any[] = charsRes.data?.characters || [];
       console.log(`[diary/index] got ${allChars.length} characters`);
 
       // 2. 我的日记本名字
       try {
-        const mineRes = await axios.get(`${SERVER_URL}/diary/book/user`, {
-          params: { user_id: FIXED_USER_ID }, timeout: 8000,
+        const mineRes = await api.get(`${SERVER_URL}/diary/book/user`, {
+          params: { user_id: activeUserId() }, timeout: 8000,
         });
         if (mineRes.data?.title) setMyTitle(mineRes.data.title);
       } catch (e: any) {
@@ -64,8 +64,8 @@ export default function DiaryHomeScreen() {
             name: c.name || c.id,
           };
           try {
-            const bookRes = await axios.get(`${SERVER_URL}/diary/book/${c.id}`, {
-              params: { user_id: FIXED_USER_ID }, timeout: 8000,
+            const bookRes = await api.get(`${SERVER_URL}/diary/book/${c.id}`, {
+              params: { user_id: activeUserId() }, timeout: 8000,
             });
             return { ...base, bookTitle: bookRes.data?.title || `${base.name} 的日记` };
           } catch {
