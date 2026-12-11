@@ -321,6 +321,37 @@ def test_admin_trigger_bucket(database, monkeypatch):
     assert len(calls) == 5
 
 
+def test_long_window_refills_gradually_and_survives_sweep(monkeypatch):
+    import rate_limit
+    now = {'t': 1_000_000.0}
+    monkeypatch.setattr(rate_limit, '_now', lambda: now['t'])
+    rate_limit.reset()
+
+    def spend():
+        for _ in range(5):
+            assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is True
+        assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is False
+
+    spend()
+    now['t'] += 600
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is False
+
+    rate_limit.reset()
+    now['t'] = 2_000_000.0
+    spend()
+    now['t'] += 12 * 60
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is True
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is False
+
+    rate_limit.reset()
+    now['t'] = 3_000_000.0
+    spend()
+    now['t'] += 24 * 60
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is True
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is True
+    assert rate_limit.hit(rate_limit.REGISTER_IP, '203.0.113.9')[0] is False
+
+
 def test_client_ip_trusts_proxy_only(monkeypatch):
     from client_ip import DEFAULT_CIDRS, client_ip
     monkeypatch.setenv('TRUSTED_PROXY_CIDRS', DEFAULT_CIDRS)

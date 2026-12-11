@@ -1,6 +1,6 @@
-"""进程内令牌桶。线程安全，每 10 分钟清一次闲置的桶。
+"""进程内令牌桶。线程安全。
 
-多进程部署时每个进程各算各的。正式上线时换成 Redis。
+只删已经能补满的桶。多进程时各算各的，换成共享存储（PostgreSQL 即可）之前只能单进程。
 """
 import threading
 import time
@@ -12,6 +12,10 @@ _BUCKETS = {}
 _STREAMS = {}
 _LAST_SWEEP = 0.0
 _SWEEP_EVERY = 600
+
+
+def _now():
+    return time.monotonic()
 
 # (名字, 次数, 窗口秒数)
 CHAT = ('chat', 12, 60)
@@ -31,19 +35,30 @@ def reset():
         _LAST_SWEEP = 0.0
 
 
+def _full_after(spec):
+    """从空桶补到满额度要多少秒：容量 / 回复速率。"""
+    amount, per_seconds = spec
+    rate = amount / per_seconds
+    return amount / rate
+
+
 def _sweep(now):
     global _LAST_SWEEP
     if now - _LAST_SWEEP < _SWEEP_EVERY:
         return
     _LAST_SWEEP = now
-    stale = [key for key, bucket in _BUCKETS.items() if now - bucket[2] >= _SWEEP_EVERY]
+    stale = []
+    for key, bucket in _BUCKETS.items():
+        spec, _tokens, updated = bucket
+        if now - updated >= _full_after(spec):
+            stale.append(key)
     for key in stale:
         del _BUCKETS[key]
 
 
 def allow(key, amount, per_seconds):
     """取走 1 个令牌。不够就返回 (False, 要等的秒数)。"""
-    now = time.monotonic()
+    now = _now()
     with _LOCK:
         _sweep(now)
         bucket = _BUCKETS.get(key)
