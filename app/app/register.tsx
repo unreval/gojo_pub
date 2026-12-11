@@ -4,7 +4,7 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet,
   Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { C, SERVER_URL, setServerUrl } from '../constants/theme';
+import { C, DEFAULT_SERVER_URL, SERVER_URL, setServerUrl } from '../constants/theme';
 import { api } from '../services/api';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
 import { adoptSession, syncDevicePush } from '../services/session';
@@ -12,6 +12,7 @@ import { adoptSession, syncDevicePush } from '../services/session';
 export default function RegisterScreen() {
   const router = useRouter();
   const [server, setServer] = useState(SERVER_URL);
+  const [advanced, setAdvanced] = useState(false);
   const [invite, setInvite] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -19,9 +20,8 @@ export default function RegisterScreen() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    const url = server.trim().replace(/\/+$/, '');
+    const url = (server.trim() || DEFAULT_SERVER_URL).replace(/\/+$/, '');
     const name = username.trim().toLowerCase();
-    if (!url) { setError('请填写后端地址'); return; }
     if (!/^[a-z0-9_]{3,32}$/.test(name)) { setError('用户名要 3 到 32 位小写字母、数字或下划线'); return; }
     if (password.length < 8 || password.length > 256) { setError('密码要 8 到 256 位'); return; }
     setBusy(true);
@@ -53,7 +53,12 @@ export default function RegisterScreen() {
   return (
     <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Text style={s.title}>注册</Text>
-      <TextInput style={s.input} value={server} onChangeText={setServer} placeholder="后端地址 https://..." placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
+      <TouchableOpacity onPress={() => setAdvanced(open => !open)}>
+        <Text style={s.advanced}>{advanced ? '收起高级' : '高级'}</Text>
+      </TouchableOpacity>
+      {advanced ? (
+        <TextInput style={s.input} value={server} onChangeText={setServer} placeholder="后端地址 https://..." placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
+      ) : null}
       <TextInput style={s.input} value={invite} onChangeText={setInvite} placeholder="邀请码" placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
       <TextInput style={s.input} value={username} onChangeText={setUsername} placeholder="用户名" placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
       <TextInput style={s.input} value={password} onChangeText={setPassword} placeholder="密码（至少 8 位）" placeholderTextColor={C.textMute} secureTextEntry autoCapitalize="none" />
@@ -79,4 +84,5 @@ const s = StyleSheet.create({
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   error: { color: C.expense, marginBottom: 8 },
   link: { color: C.accent2, textAlign: 'center', marginTop: 18 },
+  advanced: { color: C.textMute, marginBottom: 12 },
 });

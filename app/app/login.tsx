@@ -4,7 +4,7 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet,
   Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { C, SERVER_URL, setServerUrl } from '../constants/theme';
+import { C, DEFAULT_SERVER_URL, SERVER_URL, setServerUrl } from '../constants/theme';
 import { api } from '../services/api';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
 import { adoptSession, syncDevicePush } from '../services/session';
@@ -12,14 +12,14 @@ import { adoptSession, syncDevicePush } from '../services/session';
 export default function LoginScreen() {
   const router = useRouter();
   const [server, setServer] = useState(SERVER_URL);
+  const [advanced, setAdvanced] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    const url = server.trim().replace(/\/+$/, '');
-    if (!url) { setError('请填写后端地址'); return; }
+    const url = (server.trim() || DEFAULT_SERVER_URL).replace(/\/+$/, '');
     setBusy(true);
     setError('');
     try {
@@ -48,7 +48,12 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Text style={s.title}>登录</Text>
-      <TextInput style={s.input} value={server} onChangeText={setServer} placeholder="后端地址 https://..." placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
+      <TouchableOpacity onPress={() => setAdvanced(open => !open)}>
+        <Text style={s.advanced}>{advanced ? '收起高级' : '高级'}</Text>
+      </TouchableOpacity>
+      {advanced ? (
+        <TextInput style={s.input} value={server} onChangeText={setServer} placeholder="后端地址 https://..." placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
+      ) : null}
       <TextInput style={s.input} value={username} onChangeText={setUsername} placeholder="用户名" placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
       <TextInput style={s.input} value={password} onChangeText={setPassword} placeholder="密码" placeholderTextColor={C.textMute} secureTextEntry autoCapitalize="none" />
       {error ? <Text style={s.error}>{error}</Text> : null}
@@ -73,4 +78,5 @@ const s = StyleSheet.create({
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   error: { color: C.expense, marginBottom: 8 },
   link: { color: C.accent2, textAlign: 'center', marginTop: 18 },
+  advanced: { color: C.textMute, marginBottom: 12 },
 });

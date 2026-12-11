@@ -37,7 +37,8 @@ export const WEEKDAYS = ['日','一','二','三','四','五','六'];
 export const MONTHS = ['一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月'];
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-export const DEFAULT_SERVER_URL = '';  // ★ 不硬编码，用户在设置里填自己的地址
+export const DEFAULT_SERVER_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://core.dreamlightgj.com';
 
 export let SERVER_URL = DEFAULT_SERVER_URL;
 

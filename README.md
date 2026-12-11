@@ -32,7 +32,7 @@ npm install
 npx expo start
 ```
 
-真机在设置里把后端地址改成电脑的局域网地址。
+App 默认连 `https://core.dreamlightgj.com`，也可以用 `EXPO_PUBLIC_API_URL` 换掉。连自己的电脑时，在登录页的「高级」或设置里改后端地址。
 
 ## 环境变量
 
@@ -76,7 +76,7 @@ App 设置页写入数据库后会盖过同名环境变量。完整列表在 `de
 
 ## 账号与安全
 
-注册要邀请码。令牌放在本机安全存储里，只加在配置好的后端地址上。设置页显示用户名，可以退出登录。模型地址只允许白名单里的 https 域名。`ENABLE_DOCS` 不是 `1` 时没有 `/docs`。权限表在 `docs/SECURITY_MATRIX.md`，首次上线和回滚在 `docs/DEPLOY.md`。
+注册要邀请码。令牌放在本机安全存储里，只加在配置好的后端地址上。登录页默认用上面的地址，服务器地址收在「高级」里。设置页显示用户名，可以退出登录。模型地址只允许白名单里的 https 域名。`ENABLE_DOCS` 不是 `1` 时没有 `/docs`。权限表在 `docs/SECURITY_MATRIX.md`，首次上线和回滚在 `docs/DEPLOY.md`。
 
 管理员命令（在 `backend/` 下，和 `main.py` 一样能 import 到模块）：
 
