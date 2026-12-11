@@ -328,6 +328,10 @@ def _maybe_generate_schedule(character_id):
 
 def _tick():
     """一次 tick:遍历所有角色,每人各自 3 种行为"""
+    import auth
+    if not auth.user_is_active(TARGET_USER):
+        print('[diary_scheduler] 账号已停用，跳过日记')
+        return
     char_ids = _get_active_character_ids()
     if not char_ids:
         return

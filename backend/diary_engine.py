@@ -33,6 +33,10 @@ def generate_char_diary(character_id, user_id, topic=None):
     from ownership import owner_matches
     if not owner_matches(character_id, user_id):
         return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过写日记')
+        return None
     try:
         char = get_character(character_id)
         char_name = char['name'] if char else character_id
@@ -232,6 +236,10 @@ def peek_user_diary(character_id, user_id, visited_at=None):
     from ownership import owner_matches
     if not owner_matches(character_id, user_id):
         return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过偷看')
+        return None
     try:
         # 只看最近 4 天内、他还没访问过的日记
         since = datetime.now(CN_TZ) - timedelta(days=4)
@@ -344,6 +352,10 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
     返回 (diary_id, content, emotion) 或 None。"""
     from ownership import owner_matches
     if not owner_matches(character_id, user_id):
+        return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过事件日记')
         return None
     try:
         # 每日上限：今天已经写了 >=2 篇就不再写（含定时那篇）

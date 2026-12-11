@@ -442,6 +442,21 @@ def reset_password(username: str) -> str:
     return password
 
 
+def user_is_active(user_id: str) -> bool:
+    """账号不存在或已禁用时，后台不再替他生成内容、也不再推送。"""
+    if not user_id:
+        return False
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT disabled FROM users WHERE id = %s', (user_id,))
+        row = cur.fetchone()
+        cur.close()
+        return bool(row) and not row[0]
+    finally:
+        conn.close()
+
+
 def set_disabled(username: str, disabled: bool):
     name = _check_username(username)
     conn = get_conn()

@@ -97,6 +97,10 @@ def push_to_user(user_id, title, body, data=None):
 
 def _send_to_user(user_id, title, body, data=None):
     """给某用户的所有设备推一条通知。静默失败（推送不该拖垮主流程）。"""
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[push] 账号已停用，跳过推送')
+        return
     tokens = get_tokens(user_id)
     if not tokens:
         print(f'[push] {user_id} 没有已注册的设备，跳过推送')

@@ -53,6 +53,10 @@ def _speak(character_id, user_id, kind, scene_prompt, now):
     from ownership import owner_matches
     if not owner_matches(character_id, user_id):
         return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[proactive] 账号已停用，跳过')
+        return None
     char = get_character(character_id)
     if not char:
         print(f'[proactive] 角色 {character_id} 不存在，跳过')
