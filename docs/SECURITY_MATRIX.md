@@ -12,7 +12,12 @@
 
 | 方法 | 路径 | 现在的身份来源 | 计划权限 | 对象和归属检查 |
 |---|---|---|---|---|
-| GET | `/health` | 无 | 公开 | 无。S1 起只返回 {ok: true} |
+| GET | `/health` | 无 | 公开 | 只返回 {ok: true} |
+| POST | `/auth/register` | 无 | 公开 | 邀请码事务：锁行、建用户、used_count+1、发令牌 |
+| POST | `/auth/login` | 无 | 公开 | 失败一律同一句 401；用户不存在也跑一次 scrypt |
+| POST | `/auth/logout` | Authorization 令牌 | 登录 | 吊销当前令牌 |
+| GET | `/auth/me` | Authorization 令牌 | 登录 | 返回 id、username、is_admin |
+| POST | `/auth/password` | Authorization 令牌 | 登录 | body 为 old_password、new_password；改密后吊销其他令牌，保留当前 |
 | GET | `/docs` | 无 | 公开（S6 起默认关闭） | 框架文档页。ENABLE_DOCS=1 才挂上 |
 | GET | `/docs/oauth2-redirect` | 无 | 公开（S6 起默认关闭） | 框架页，随 /docs 关闭 |
 | GET | `/redoc` | 无 | 公开（S6 起默认关闭） | 框架文档页，随 /docs 关闭 |
@@ -106,11 +111,6 @@
 
 | 方法 | 路径 | 身份来源 | 计划权限 | 对象和归属检查 |
 |---|---|---|---|---|
-| POST | `/auth/register` | 无 | 公开 | 邀请码事务：锁行、建用户、used_count+1、发令牌 |
-| POST | `/auth/login` | 无 | 公开 | 失败一律同一句 401；用户不存在也跑一次 scrypt |
-| POST | `/auth/logout` | Authorization 令牌 | 登录 | 吊销当前令牌 |
-| GET | `/auth/me` | Authorization 令牌 | 登录 | 返回 id、username、is_admin |
-| POST | `/auth/password` | Authorization 令牌 | 登录 | 改密后吊销其他令牌，保留当前 |
 | POST | `/characters/{id}/delete` | Authorization 令牌 | 登录 | body.confirm_name 对上角色名后走现有永久删除 |
 | POST | `/push/unregister` | Authorization 令牌 | 登录 | 只删除当前用户的这一条 push 令牌 |
 
@@ -142,7 +142,8 @@
 
 ## 待决定（说明没覆盖，或和说明冲突）
 
-1. `create-admin` 的参数里没有密码，但 `users.password_hash` 是 NOT NULL。建议：生成随机密码，只在命令输出里打印一次，和邀请码一样。不额外增加 `--password`，以免和写明的命令行不一致。
+1. `create-admin` 的参数里没有密码，但 `users.password_hash` 是 NOT NULL。建议：生成随机密码，只在命令输出里打印一次，和邀请码一样。不额外增加 `--password`，以免和写明的命令行不一致。S1 已按这个建议实现。
 2. “每个业务 router 都 `Depends(current_user)`”和“永久删除仍接受 `X-Character-Delete-Key`”冲突。建议：`permanent-deletion` 和删除回执不套登录依赖，改为管理员令牌或删除凭证二选一。只拿凭证、没有登录态的现有调用方式继续有效。
 3. `GET /characters/{id}/deletion-state` 说明没写。墓碑表没有 owner。建议：角色还在时必须是主人；只剩墓碑时不向普通用户返回，避免枚举已删除 id。
 4. `proactive_scheduler._pick_character_for` 查的是不存在的 `chat_history`。建议：改为该用户最近一条 `short_memory` 的角色，并且 `owner_id` 必须是他；对不上就跳过。这不改变召回排序，只是不再把提醒安到一个全局默认角色上。
+5. `POST /auth/password` 没写请求字段名。S1 用 `old_password` 和 `new_password`。

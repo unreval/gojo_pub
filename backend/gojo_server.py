@@ -9,12 +9,14 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import auth
 import config
 from db import init_db
 from characters import seed_all_characters
 
 # ── 路由 ──
 from route_accounting import router as accounting_router
+from route_auth import router as auth_router
 from route_avatar import router as avatar_router
 from route_character import router as character_router
 from route_character_deletion import router as character_deletion_router
@@ -77,6 +79,7 @@ def init_all():
         init_relationship_tables()
         init_memory_jobs_table()
         migrate_two_level()
+        auth.init_auth_tables()
         init_deletion_guards()
         seed_all_characters()
 
@@ -141,6 +144,7 @@ async def startup():
 
 
 # ── 注册路由 ──
+app.include_router(auth_router)
 app.include_router(character_router)
 app.include_router(character_deletion_router)
 app.include_router(avatar_router)
@@ -160,7 +164,7 @@ app.include_router(courses_router)
 
 @app.get('/health')
 async def health():
-    return {'status': 'ok', 'provider': config.LLM_PROVIDER}
+    return {'ok': True}
 
 
 if __name__ == '__main__':

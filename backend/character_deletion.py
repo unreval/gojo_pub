@@ -23,6 +23,7 @@ PERSONAL_TABLES = (
     'settings', 'user_stats', 'tasks', 'accounts', 'accounting_records',
     'user_diary', 'push_token', 'period_records', 'courses', 'course_sessions',
     'course_exceptions', 'course_day_off',
+    'users', 'auth_sessions', 'invite_codes',
 )
 METADATA_TABLES = ('character_tombstones', 'character_deletion_meta')
 
@@ -123,6 +124,7 @@ def _preflight(cur):
         ('accounting_records', 'accounts', 'FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE'),
         ('course_sessions', 'courses', 'FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE'),
         ('course_exceptions', 'courses', 'FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE'),
+        ('auth_sessions', 'users', 'FOREIGN KEY (user_id) REFERENCES users(id)'),
     }
     if set(cur.fetchall()) - allowed_fk:
         raise PurgeBlocked('unreviewed foreign key/cascade')

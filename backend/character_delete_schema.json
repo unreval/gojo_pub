@@ -349,5 +349,29 @@
     "last_chat_date",
     "total_days",
     "user_id"
+  ],
+  "auth_sessions": [
+    "created_at",
+    "device",
+    "expires_at",
+    "last_used_at",
+    "token_hash",
+    "user_id"
+  ],
+  "invite_codes": [
+    "code_hash",
+    "created_by",
+    "expires_at",
+    "max_uses",
+    "note",
+    "used_count"
+  ],
+  "users": [
+    "created_at",
+    "disabled",
+    "id",
+    "is_admin",
+    "password_hash",
+    "username"
   ]
 }
