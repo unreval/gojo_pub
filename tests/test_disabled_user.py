@@ -61,7 +61,18 @@ def test_disabled_user_gets_no_diary_proactive_or_push(database, monkeypatch):
     assert diary_engine.maybe_write_diary_on_event('c_disabled', uid, '你好', '嗯') is None
     assert _count('SELECT COUNT(*) FROM char_diary WHERE user_id=%s', (uid,)) == before
 
-    monkeypatch.setattr(diary_scheduler, 'TARGET_USER', uid)
+    from db import get_conn
+    conn = get_conn()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                '''INSERT INTO short_memory (user_id, character_id, role, content)
+                   VALUES (%s, 'c_disabled', 'user', '还在聊')''',
+                (uid,),
+            )
+    finally:
+        conn.close()
+    monkeypatch.setattr(diary_scheduler.random, 'random', lambda: 0)
     diary_scheduler._tick()
     assert _count('SELECT COUNT(*) FROM char_diary WHERE user_id=%s', (uid,)) == before
 
