@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import auth
+import rate_limit
 import tts
 from ai_client import chat_main, stream_main
 from character_lifecycle import character_work, source_scope
@@ -198,7 +199,7 @@ def _extract_pending_tx(result: dict, user_id: str, tag: str = 'chat'):
                 'date': pt.get('date'),
                 'time': pt.get('time'),
             }
-            print(f'[{user_id}] 💰 [{tag}] 检测到待确认记账 {typ} ¥{amt} {desc}')
+            print(f'[{user_id}] 💰 [{tag}] 检测到待确认记账 {typ} ¥{amt} {desc[:40]}')
             return out
     except Exception as e:
         print(f'[{user_id}] [{tag}] pending_transaction 解析失败:{e}')
@@ -403,7 +404,7 @@ def _generate_reply(ctx, attempts=3):
         try:
             raw, response = _create_json('main', 4096, ctx['system_blocks'], ctx['messages'])
             log_cache_usage(f'chat:{cid}', response)
-            print(f'[{uid}][{cid}] attempt {attempt+1}: {raw[:120]}...')
+            print(f'[{uid}][{cid}] attempt {attempt+1}: {raw[:40]}')
             result = _accept(raw, ctx)
             if result:
                 return result
@@ -473,7 +474,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                 deleted = []
             for task_id, notif_id in deleted:
                 cancelled_tasks.append({'task_id': task_id, 'notification_id': notif_id})
-                print(f'[{user_id}] 🗑️ 已取消任务 id={task_id} keyword={keyword or "(latest)"}')
+                print(f'[{user_id}] 🗑️ 已取消任务 id={task_id} keyword={(keyword or "(latest)")[:40]}')
         except Exception as e:
             print(f'取消提醒失败：{e}')
 
@@ -507,7 +508,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     same_title = reminder_data['content']
                 else:
                     task_id, _notif, same_title = similar
-                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title}」，跳过新建：{reminder_data["content"]}')
+                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title[:40]}」，跳过新建：{reminder_data["content"][:40]}')
                 reminder_data['task_id'] = task_id
                 reminder_data['duplicate'] = True
                 print(f'[{user_id}] 🔁 提醒已存在 task_id={task_id}，跳过新建')
@@ -554,7 +555,7 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     context=context_, origin_text=user_text[:200]
                 )
                 saved_promise = {'id': pid, 'kind': 'once', 'trigger_at': pp['trigger_at'], 'context': context_}
-                print(f'[{user_id}] 🤝 记下承诺 #{pid} once @ {pp["trigger_at"]}: {context_}')
+                print(f'[{user_id}] 🤝 记下承诺 #{pid} once @ {pp["trigger_at"]}: {context_[:40]}')
             elif kind == 'daily' and pp.get('trigger_time') and context_:
                 pid = db_promise.add_promise(
                     character_id=character_id, user_id=user_id,
@@ -562,9 +563,9 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
                     context=context_, origin_text=user_text[:200]
                 )
                 saved_promise = {'id': pid, 'kind': 'daily', 'trigger_time': pp['trigger_time'], 'context': context_}
-                print(f'[{user_id}] 🤝 记下承诺 #{pid} daily @ {pp["trigger_time"]}: {context_}')
+                print(f'[{user_id}] 🤝 记下承诺 #{pid} daily @ {pp["trigger_time"]}: {context_[:40]}')
             else:
-                print(f'[{user_id}] proactive_promise 字段不全,跳过:{pp}')
+                print(f'[{user_id}] proactive_promise 字段不全,跳过 kind={kind}')
         except Exception as e:
             print(f'[{user_id}] proactive_promise 保存失败:{e}')
 
@@ -589,6 +590,9 @@ def chat_text(data: dict, user: auth.User = Depends(auth.current_user)):
     ctx, early = _prepare_turn(data)
     if early:
         return JSONResponse(early[0], status_code=early[1])
+    limited = rate_limit.reject(rate_limit.CHAT, user.id)
+    if limited:
+        return limited
     result = _generate_reply(ctx)
     return JSONResponse(_finish_turn(ctx, result, tts_enabled=data.get('tts', True) is not False))
 
@@ -731,7 +735,7 @@ def _stream_turn(data, emit):
     except Exception as e:
         print(f'[{uid}][{cid}] stream error: {type(e).__name__}: {e}')
     raw = ''.join(parts).strip()
-    print(f'[{uid}][{cid}] stream: {raw[:120]}...')
+    print(f'[{uid}][{cid}] stream: {raw[:40]}')
 
     result = _accept(raw, ctx) if raw else None
     if result is None:
@@ -765,20 +769,30 @@ def chat_stream(data: dict, user: auth.User = Depends(auth.current_user)):
     character_id = payload.get('character_id') or ''
     if not get_owned_character(character_id, user.id):
         return JSONResponse({'error': 'not found'}, status_code=404)
+    busy = rate_limit.acquire_stream(user.id)
+    if busy:
+        return busy
+    limited = rate_limit.reject(rate_limit.CHAT, user.id)
+    if limited:
+        rate_limit.release_stream(user.id)
+        return limited
     q = queue.Queue()
 
     def emit(event, payload_event):
         q.put((event, payload_event))
 
     def work():
-        with source_scope([character_id]):
-            try:
-                _stream_turn(payload, emit)
-            except Exception as e:
-                traceback.print_exc()
-                emit('error', {'error': f'{type(e).__name__}: {e}'})
-            finally:
-                q.put(None)
+        try:
+            with source_scope([character_id]):
+                try:
+                    _stream_turn(payload, emit)
+                except Exception as e:
+                    traceback.print_exc()
+                    emit('error', {'error': f'{type(e).__name__}: {e}'})
+                finally:
+                    q.put(None)
+        finally:
+            rate_limit.release_stream(user.id)
 
     threading.Thread(target=work, daemon=True, name='chat-stream').start()
 
@@ -810,6 +824,9 @@ def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
     char = get_owned_character(character_id, user_id)
     if not char:
         return JSONResponse({'error': 'not found'}, status_code=404)
+    limited = rate_limit.reject(rate_limit.CHAT, user.id)
+    if limited:
+        return limited
 
     if mode == 'remind':
         trigger = f'【系统触发：到提醒时间了】现在该主动提醒对方去做这件事："{task_title}"。语气慵懒又带点关心，1条气泡。'
@@ -852,5 +869,5 @@ def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
 
     _attach_audio(msgs, emotion, char.get('voice_id'))
 
-    print(f'[proactive] {character_id} mode={mode} task={task_title}')
+    print(f'[proactive] {character_id} mode={mode} task={task_title[:40]}')
     return JSONResponse({'emotion': emotion, 'messages': msgs})

@@ -124,7 +124,7 @@ def fish_tts(text: str, emotion: str = '平静', voice_id: str = None) -> bytes:
         timeout=60,
     )
     if response.status_code != 200:
-        raise Exception(f'Fish Audio error: {response.status_code} {response.text[:200]}')
+        raise Exception(f'Fish Audio error: {response.status_code} {response.text[:40]}')
     return b''.join(response.iter_content(chunk_size=4096))
 
 

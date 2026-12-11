@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import auth
+import rate_limit
 import config
 from characters import get_owned_character
 from tts import tts_to_b64
@@ -47,6 +48,9 @@ def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
     if not (config.get_setting('FISH_KEY') or '').strip():
         return JSONResponse({'error': 'FISH_KEY 未配置'}, status_code=503)
 
+    limited = rate_limit.reject(rate_limit.TTS, user.id)
+    if limited:
+        return limited
     audio = tts_to_b64(text, emotion, voice_id)
     if not audio:
         # TTS 失败（并发超限/额度问题/key 无效）——前端提示稍后再试即可
@@ -70,5 +74,8 @@ def rag_status(user: auth.User = Depends(auth.require_admin)):
 
 @router.post('/rag/backfill')
 def rag_backfill(data: dict = None, user: auth.User = Depends(auth.require_admin)):
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

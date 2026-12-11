@@ -244,7 +244,7 @@ def save_long_memory(user_id, content, category=None, character_id=DEFAULT_CHARA
         for (e,) in existing:
             if _too_similar(content, e):
                 cur.close(); conn.close()
-                print(f'[{user_id}] 记忆重复，跳过：{content}（已有：{e}）')
+                print(f'[{user_id}] 记忆重复，跳过：{content[:40]}（已有：{e}）')
                 return False
         cur.execute(
         'INSERT INTO long_memory (user_id, character_id, content, category) VALUES (%s, %s, %s, %s) RETURNING id',
@@ -404,7 +404,7 @@ def save_bond_memory(user_id, character_id, kind, content):
         for (e,) in existing:
             if _too_similar(content, e):
                 cur.close(); conn.close()
-                print(f'[{user_id}] 羁绊记忆重复，跳过：{content}（已有：{e}）')
+                print(f'[{user_id}] 羁绊记忆重复，跳过：{content[:40]}（已有：{e}）')
                 return False
         cur.execute(
         'INSERT INTO bond_memory (user_id, character_id, kind, content) VALUES (%s, %s, %s, %s) RETURNING id',
@@ -518,7 +518,7 @@ def merge_bond_memories(user_id, character_id, kind, replaces, new_content):
 
         for _i, old in targets:
             print(f'[{user_id}] 🔗 合并吸收:「{old[:40]}」')
-        print(f'[{user_id}] ✅ 合并完成 #{new_id}(替换 {deleted} 条):{new_content}')
+        print(f'[{user_id}] ✅ 合并完成 #{new_id}(替换 {deleted} 条):{new_content[:40]}')
     finally:
         cur.close()
         conn.close()
@@ -715,7 +715,7 @@ def plan_memory_corrections(user_id, user_text, character_id=DEFAULT_CHARACTER_I
             messages=[{'role': 'user', 'content': correction_prompt}],
         )
         raw = raw.strip()
-        print(f'[{user_id}] 纠错扫描 ({_model}): {raw[:120]}')
+        print(f'[{user_id}] 纠错扫描 ({_model}): {raw[:40]}')
 
         parsed = extract_json(raw)
         if not parsed or parsed.get('action') != 'delete' or not parsed.get('ids'):
@@ -793,16 +793,16 @@ def _valid_user_fact(user_id, content, char_names, category=''):
     if not content or content == '无':
         return False
     if len(content) < 3:
-        print(f'[{user_id}] ❌ user_fact 拒绝（太短 {len(content)} 字）：{content}')
+        print(f'[{user_id}] ❌ user_fact 拒绝（太短 {len(content)} 字）：{content[:40]}')
         return False
     if not content.startswith('她'):
-        print(f'[{user_id}] ❌ user_fact 拒绝（非"她"开头）：{content}')
+        print(f'[{user_id}] ❌ user_fact 拒绝（非"她"开头）：{content[:40]}')
         return False
     # ★ 身份类(名字/称呼)豁免角色名检查——"她让我叫她琳"这种必然会提到角色
     forbidden = ['AI', '机器人'] if category == '身份' else (['AI', '机器人'] + char_names)
     for word in forbidden:
         if word and word in content:
-            print(f'[{user_id}] ❌ user_fact 拒绝（含违禁词 {word}）：{content}')
+            print(f'[{user_id}] ❌ user_fact 拒绝（含违禁词 {word}）：{content[:40]}')
             return False
     return True
 
@@ -815,7 +815,7 @@ def _valid_bond(user_id, content, char_name=''):
     if char_name:
         ok_prefixes.append(char_name)   # 兼容旧格式
     if not any(content.startswith(p) for p in ok_prefixes):
-        print(f'[{user_id}] ❌ bond 拒绝（主语不合规）：{content}')
+        print(f'[{user_id}] ❌ bond 拒绝（主语不合规）：{content[:40]}')
         return False
     return True
 
@@ -825,7 +825,7 @@ def _valid_told(user_id, content):
     if not content or content == '无' or len(content) < 4:
         return False
     if not content.startswith('她'):
-        print(f'[{user_id}] ❌ told 拒绝（非"她"开头）：{content}')
+        print(f'[{user_id}] ❌ told 拒绝（非"她"开头）：{content[:40]}')
         return False
     return True
 
@@ -1097,7 +1097,7 @@ category 只能选：喜好/厌恶/身份/状态/健康/经历/关系/其他'''
             messages=[{'role': 'user', 'content': prompt_content}],
         )
         raw = raw.strip()
-        print(f'[{user_id}][{character_id}] 提取器({_model}) 完整输出: {raw}')
+        print(f'[{user_id}][{character_id}] 提取器({_model}) 输出: {raw[:40]}')
 
         parsed = extract_json(raw)
 
@@ -1116,13 +1116,13 @@ category 只能选：喜好/厌恶/身份/状态/健康/经历/关系/其他'''
                     }],
                 )
                 raw2 = raw2.strip()
-                print(f'[{user_id}] 重试输出: {raw2}')
+                print(f'[{user_id}] 重试输出: {raw2[:40]}')
                 parsed = extract_json(raw2)
             except Exception as _re:
                 print(f'[{user_id}] 重试也失败:{_re}')
 
         if not parsed:
-            print(f'[{user_id}] ❌ 提取器输出无法解析成 JSON,本轮记忆全丢（纠错删除已取消，旧记忆保留）: {raw[:200]}')
+            print(f'[{user_id}] ❌ 提取器输出无法解析成 JSON,本轮记忆全丢（纠错删除已取消，旧记忆保留）: {raw[:40]}')
             return False
 
         if pending_corrections:
@@ -1139,7 +1139,7 @@ category 只能选：喜好/厌恶/身份/状态/健康/经历/关系/其他'''
             if _valid_user_fact(user_id, content, char_names, category):
                 # ★ 单聊里说的只有这个角色知道（谁在场谁知道）；群聊说的才进 shared
                 if save_long_memory(user_id, content, category, character_id):
-                    print(f'[{user_id}] ✅ 用户事实 [{category}]（{character_id} 专属）：{content}')
+                    print(f'[{user_id}] ✅ 用户事实 [{category}]（{character_id} 专属）：{content[:40]}')
 
         # ★ B0. 记忆合并:先处理,把碎片收成一条(放在新增之前,避免刚存的又被合掉)
         bm = parsed.get('bond_merge')
@@ -1164,7 +1164,7 @@ category 只能选：喜好/厌恶/身份/状态/健康/经历/关系/其他'''
             content = _clean_content(bd.get('content'))
             if _valid_bond(user_id, content, char_name):
                 if save_bond_memory(user_id, character_id, 'between', content):
-                    print(f'[{user_id}] ✅ 羁绊记忆（{character_id}）：{content}')
+                    print(f'[{user_id}] ✅ 羁绊记忆（{character_id}）：{content[:40]}')
 
         # C. 她告诉我的事 → bond_memory(told)
         td = parsed.get('told')
@@ -1172,7 +1172,7 @@ category 只能选：喜好/厌恶/身份/状态/健康/经历/关系/其他'''
             content = _clean_content(td.get('content'))
             if _valid_told(user_id, content):
                 if save_bond_memory(user_id, character_id, 'told', content):
-                    print(f'[{user_id}] ✅ 告知记忆（{character_id}）：{content}')
+                    print(f'[{user_id}] ✅ 告知记忆（{character_id}）：{content[:40]}')
 
         # ★ 两级召回：强化被提起的记忆（mention_count + 1）
         try:
@@ -1273,11 +1273,11 @@ C. char_bonds：这一轮里发生的、值得【某个角色】记进自己回�
             messages=[{'role': 'user', 'content': group_prompt}],
         )
         raw = raw.strip()
-        print(f'[{user_id}][group] {_model}: {raw[:150]}')
+        print(f'[{user_id}][group] {_model}: {raw[:40]}')
 
         parsed = extract_json(raw)
         if not parsed:
-            print(f'[{user_id}][group] ❌ 提取器输出无法解析成 JSON,本轮记忆全丢（纠错删除已取消）: {raw[:200]}')
+            print(f'[{user_id}][group] ❌ 提取器输出无法解析成 JSON,本轮记忆全丢（纠错删除已取消）: {raw[:40]}')
             return False
 
         if pending_corrections:
@@ -1293,7 +1293,7 @@ C. char_bonds：这一轮里发生的、值得【某个角色】记进自己回�
             category = _norm_category(category)
             if _valid_user_fact(user_id, content, char_names_all):
                 if save_long_memory(user_id, content, category, SHARED_CHARACTER_ID):
-                    print(f'[{user_id}][group] ✅ 用户事实 [{category}]：{content}')
+                    print(f'[{user_id}][group] ✅ 用户事实 [{category}]：{content[:40]}')
 
         # C. 定向告知 → 目标角色的 told 桶
         td = parsed.get('told')
@@ -1303,7 +1303,7 @@ C. char_bonds：这一轮里发生的、值得【某个角色】记进自己回�
             target_id = name_to_id.get(target_name)
             if target_id and _valid_told(user_id, content):
                 if save_bond_memory(user_id, target_id, 'told', content):
-                    print(f'[{user_id}][group] ✅ 告知记忆（{target_id}）：{content}')
+                    print(f'[{user_id}][group] ✅ 告知记忆（{target_id}）：{content[:40]}')
 
         # D. ★ 角色互动回忆 → 各自的 bond 桶（第一人称）
         cbs = parsed.get('char_bonds')
@@ -1316,7 +1316,7 @@ C. char_bonds：这一轮里发生的、值得【某个角色】记进自己回�
                 target_id = name_to_id.get(target_name)
                 if target_id and _valid_bond(user_id, content):
                     if save_bond_memory(user_id, target_id, 'between', content):
-                        print(f'[{user_id}][group] ✅ 互动记忆（{target_id}）：{content}')
+                        print(f'[{user_id}][group] ✅ 互动记忆（{target_id}）：{content[:40]}')
 
         return True
 

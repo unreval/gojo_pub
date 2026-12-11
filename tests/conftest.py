@@ -36,6 +36,14 @@ def initialize():
     init_deletion_guards()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit():
+    """每个测试各自从满桶开始。桶是进程内的，不能让上一个测试的登录把下一个挡住。"""
+    import rate_limit
+    rate_limit.reset()
+    yield
+
+
 @pytest.fixture(scope='session')
 def template():
     raw=os.environ.get('TEST_POSTGRES_ADMIN_DSN')

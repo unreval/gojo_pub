@@ -229,7 +229,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed:
-            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {raw[:80]}')
+            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {raw[:40]}')
             return
         if parsed.get('skip'):
             print(f'[diary_scheduler] 留言 #{comment_id} {char_name} skip: {parsed.get("reason","")}')

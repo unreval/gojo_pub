@@ -4,7 +4,9 @@
 
 - 起始 commit：`1cff3dd`（`perf/stream-tts-20261211`）
 - 基线 `pytest -q`：47 passed，1 failed。失败的是 `test_cache_epoch_invalidates_another_process`（Windows 没有 fork，CI 在 Ubuntu 上跑）。
-- 中间件：CORSMiddleware。现在 `allow_origins=["*"]`。
+- 中间件：CORSMiddleware。`allow_origins` 来自 `CORS_ORIGINS`，默认两个正式域名。
+- 限流在鉴权之后、密码哈希和模型调用之前。聊天四个接口共用每人每分钟 12 次；流式同时 2 个。多进程时各算各的。
+- 文档页默认关闭：`ENABLE_DOCS=1` 才挂 `/docs`、`/redoc`、`/openapi.json`。
 - 静态挂载：无。
 - 流式接口：`POST /chat/stream`（SSE，`text/event-stream`）。
 

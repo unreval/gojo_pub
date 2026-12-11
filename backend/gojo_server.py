@@ -41,11 +41,26 @@ from route_courses import router as courses_router
 from db_course import init_course_tables
 from relationship_db import init_relationship_tables
 
-app = FastAPI(title='GojoAssistant Simple')
+_docs_on = os.environ.get('ENABLE_DOCS') == '1'
+app = FastAPI(
+    title='GojoAssistant Simple',
+    docs_url='/docs' if _docs_on else None,
+    redoc_url='/redoc' if _docs_on else None,
+    openapi_url='/openapi.json' if _docs_on else None,
+)
+
+
+def _cors_origins():
+    raw = os.environ.get(
+        'CORS_ORIGINS',
+        'https://dreamlightgj.com,https://www.dreamlightgj.com',
+    )
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['*'],
+    allow_origins=_cors_origins(),
     allow_methods=['*'],
     allow_headers=['*'],
 )

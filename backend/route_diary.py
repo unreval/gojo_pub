@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import auth
+import rate_limit
 from characters import get_owned_character
 
 from config import DEFAULT_CHARACTER_ID
@@ -167,6 +168,9 @@ def rename_book(owner: str, data: dict, user: auth.User = Depends(auth.current_u
 
 @router.post('/diary/catch_up')
 def catch_up(data: dict, user: auth.User = Depends(auth.require_admin)):
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     character_id = data.get('character_id') or ''
     if character_id and not get_owned_character(character_id, user.id):
         return _missing()
@@ -177,6 +181,9 @@ def catch_up(data: dict, user: auth.User = Depends(auth.require_admin)):
 @router.post('/diary/char/{character_id}/write_now')
 def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻让他写一篇。"""
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     if not get_owned_character(character_id, user.id):
         return _missing()
     r = diary_engine.generate_char_diary(character_id, user.id)
@@ -189,6 +196,9 @@ def write_now(character_id: str, data: dict, user: auth.User = Depends(auth.requ
 @router.post('/diary/peek_now')
 def peek_now(data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻让他偷看一次你的日记。"""
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     character_id = data.get('character_id') or ''
     if not get_owned_character(character_id, user.id):
         return _missing()

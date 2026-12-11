@@ -128,7 +128,7 @@ emotion 选: 平静/自信/调皮/认真/温柔/冷淡'''
 
     parsed = extract_json(raw)
     if not parsed:
-        print(f'[proactive] 解析失败: {raw[:80]}')
+        print(f'[proactive] 解析失败: {raw[:40]}')
         return None
 
     if parsed.get('skip'):

@@ -3,6 +3,8 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 
 import auth
+import rate_limit
+from client_ip import client_ip
 
 router = APIRouter()
 
@@ -20,6 +22,9 @@ def _run(fn):
 
 @router.post('/auth/register')
 def post_register(data: dict, request: Request):
+    limited = rate_limit.reject(rate_limit.REGISTER_IP, client_ip(request))
+    if limited:
+        return limited
     return _run(lambda: auth.register(
         data.get('invite_code') or '',
         data.get('username') or '',
@@ -30,6 +35,13 @@ def post_register(data: dict, request: Request):
 
 @router.post('/auth/login')
 def post_login(data: dict, request: Request):
+    limited = rate_limit.reject(rate_limit.LOGIN_IP, client_ip(request))
+    if limited:
+        return limited
+    username = (data.get('username') or '').strip().lower()
+    limited = rate_limit.reject(rate_limit.LOGIN_NAME, username)
+    if limited:
+        return limited
     return _run(lambda: auth.login(
         data.get('username') or '',
         data.get('password') or '',
@@ -53,6 +65,9 @@ def get_me(authorization: str | None = Header(default=None)):
 @router.post('/auth/password')
 def post_password(data: dict, authorization: str | None = Header(default=None)):
     user = auth.current_user(authorization)
+    limited = rate_limit.reject(rate_limit.PASSWORD, user.id)
+    if limited:
+        return limited
     token = auth._bearer(authorization)
     return _run(lambda: auth.change_password(
         user, token, data.get('old_password') or '', data.get('new_password') or '',

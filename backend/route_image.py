@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import auth
+import rate_limit
 
 from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
@@ -100,7 +101,7 @@ def _extract_pending_tx(result: dict, user_id: str):
                 'date': pt.get('date'),
                 'time': pt.get('time'),
             }
-            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {desc}')
+            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {desc[:40]}')
             return out
     except Exception as e:
         print(f'[{user_id}] [image] pending_transaction 解析失败:{e}')
@@ -126,7 +127,9 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     char = get_owned_character(character_id, user_id)
     if not char:
         return JSONResponse({'error': 'not found'}, status_code=404)
-    image_b64    = data.get('image_base64', '')
+    image_b64    = data.get('image_base64', '') or ''
+    if len(image_b64) > 6_000_000:
+        return JSONResponse({'error': 'image too large'}, status_code=413)
     media_type   = data.get('media_type', 'image/jpeg')
     user_text    = (data.get('text') or '').strip()
     is_video     = bool(data.get('is_video'))
@@ -198,6 +201,9 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     messages.append({'role': 'user', 'content': user_content})
 
     # 用 caption 做背景记忆检索（聊到甜食的照片→召回喜久福那条）
+    limited = rate_limit.reject(rate_limit.CHAT, user_id)
+    if limited:
+        return limited
     recall_query = user_text if user_text else ''
     system_blocks = build_system_blocks(user_id, character_id, recall_query)
 
@@ -217,7 +223,7 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
             )
             log_cache_usage(f'image:{character_id}', response)
             raw = (raw or '').strip()
-            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {raw[:120]}...')
+            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {raw[:40]}')
             _visible, parsed, state = ingest_model_output(raw)
             if state:
                 try:
@@ -313,7 +319,7 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
                     same_title = reminder_data['content']
                 else:
                     task_id, _notif, same_title = similar
-                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title}」，跳过新建：{reminder_data["content"]}')
+                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title[:40]}」，跳过新建：{reminder_data["content"][:40]}')
                 reminder_data['task_id'] = task_id
                 reminder_data['duplicate'] = True
             else:

@@ -9,7 +9,7 @@
 - **PostgreSQL 18** 存全部数据。
 - **app** 只接请求（`RUN_BACKGROUND_JOBS=0`）。
 - **worker** 只能有一个，跑日记、主动消息和 memory_jobs。
-- **Caddy** 反代到 app。`/chat/stream` 是 SSE，`text/event-stream` 不压缩，响应会马上转发。
+- **Caddy** 反代到 app。`/chat/stream` 是 SSE，`text/event-stream` 不压缩，响应会马上转发。app 容器不映射端口，只能从 Caddy 进来。以后如果在 Caddy 前面再加 CDN，要在 Caddy 里配置 `trusted_proxies`，否则后端会把 CDN 的地址当成客户端。
 
 公开版域名示例是 `core.dreamlightgj.com`。部署步骤在 `deploy/RUNBOOK.md`。
 

@@ -168,7 +168,7 @@ def embed(text: str):
             payload.pop('dimensions', None)
             r = guarded_post(ai_client.http(), url, headers=headers, json=payload, timeout=15)
         if r.status_code != 200:
-            print(f'[rag] embedding 失败 {r.status_code}: {r.text[:150]}')
+            print(f'[rag] embedding 失败 {r.status_code}: {r.text[:40]}')
             return None
         return r.json()['data'][0]['embedding']
     except Exception as e:

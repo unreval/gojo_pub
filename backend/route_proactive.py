@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
 import auth
+import rate_limit
 from characters import get_owned_character
 
 import proactive_msg
@@ -26,7 +27,7 @@ def register_push(data: dict, user: auth.User = Depends(auth.current_user)):
     if not token:
         return JSONResponse({'ok': False, 'error': 'no token'}, status_code=400)
     push_notify.save_token(user.id, token)
-    print(f'[push] ✅ 收到并保存 token（{user.id}）：{token[:30]}...')
+    print(f'[push] 已保存设备（{user.id}）')
     return JSONResponse({'ok': True})
 
 
@@ -51,6 +52,9 @@ def mark_read(data: dict, user: auth.User = Depends(auth.current_user)):
 @router.post('/proactive/report_now')
 def report_now(data: dict, user: auth.User = Depends(auth.require_admin)):
     """测试用：立刻生成一条任务汇报，不等约定时间。"""
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     character_id = data.get('character_id') or ''
     if not get_owned_character(character_id, user.id):
         return JSONResponse({'error': 'not found'}, status_code=404)

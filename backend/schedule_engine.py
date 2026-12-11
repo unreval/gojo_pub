@@ -154,7 +154,7 @@ def generate_daily_schedule(character_id, user_id, target_date=None, force=False
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed or not isinstance(parsed.get('schedule'), list):
-            print(f'[schedule] {character_id} 解析失败 (model={_model}): {raw[:200]}')
+            print(f'[schedule] {character_id} 解析失败 (model={_model}): {raw[:40]}')
             return None
 
         items = _sanitize(parsed['schedule'], character_id)

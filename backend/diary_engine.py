@@ -160,7 +160,7 @@ emotion 从这里选：{'/'.join(EMOTIONS_FOR_DIARY)}'''
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed or not parsed.get('content'):
-            print(f'[diary] {character_id} 写日记解析失败：{raw[:100]}')
+            print(f'[diary] {character_id} 写日记解析失败：{raw[:40]}')
             return None
 
         content = parsed['content'].strip()
