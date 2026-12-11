@@ -22,7 +22,7 @@ cd backend
 python gojo_server.py
 ```
 
-`GET /health` 返回 `{"status":"ok","provider":"claude"}`。
+`GET /health` 返回 `{"ok": true}`。
 
 App：
 
@@ -72,7 +72,18 @@ App 设置页写入数据库后会盖过同名环境变量。完整列表在 `de
 | GET/PUT | `/settings` | App 里的 key、模型和 provider |
 | GET | `/config/status` | 只报告配没配，不返回密钥 |
 
-聊天 body 至少要有 `text` 和 `user_id`。`/chat/stream` 的事件格式写在 `backend/route_chat.py` 的 `_stream_turn` 注释里。
+聊天要带登录令牌。body 里的 `user_id` 还会被旧客户端带上，但服务器不看它。`/chat/stream` 的事件格式写在 `backend/route_chat.py` 的 `_stream_turn` 注释里。
+
+## 账号与安全
+
+注册要邀请码。令牌放在本机安全存储里，只加在配置好的后端地址上。设置页显示用户名，可以退出登录。模型地址只允许白名单里的 https 域名。`ENABLE_DOCS` 不是 `1` 时没有 `/docs`。权限表在 `docs/SECURITY_MATRIX.md`，首次上线和回滚在 `docs/DEPLOY.md`。
+
+管理员命令（在 `backend/` 下，和 `main.py` 一样能 import 到模块）：
+
+```bash
+python admin.py create-admin --username admin
+python admin.py invite --uses 5 --days 14 --note 内测
+```
 
 ## 测试
 
