@@ -4,8 +4,14 @@ import {
   adoptSession, currentToken, logout, setDevicePushToken, syncDevicePush,
 } from '../services/session';
 
-const userA = { token: 'token-a', id: 'u_a', username: 'a', isAdmin: false };
-const userB = { token: 'token-b', id: 'u_b', username: 'b', isAdmin: false };
+const userA = {
+  token: 'token-a', id: 'u_a', username: 'a', isAdmin: false,
+  serverOrigin: 'https://core.dreamlightgj.com',
+};
+const userB = {
+  token: 'token-b', id: 'u_b', username: 'b', isAdmin: false,
+  serverOrigin: 'https://core.dreamlightgj.com',
+};
 
 function authOf(init: RequestInit | undefined): string {
   const headers = (init?.headers || {}) as Record<string, string>;

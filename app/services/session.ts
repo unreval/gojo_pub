@@ -11,6 +11,7 @@ export type SessionUser = {
   id: string;
   username: string;
   isAdmin: boolean;
+  serverOrigin: string;
 };
 
 let current: SessionUser | null = null;
@@ -27,6 +28,10 @@ function emit() {
 
 export function currentToken(): string | null {
   return current?.token ?? null;
+}
+
+export function currentServerOrigin(): string {
+  return current?.serverOrigin || '';
 }
 
 export function currentUserId(): string {
@@ -123,7 +128,7 @@ async function postSigned(origin: string, path: string, token: string, body: unk
 export async function syncDevicePush() {
   const sessionToken = current?.token || '';
   const startedEpoch = epoch;
-  const origin = (SERVER_URL || '').replace(/\/+$/, '');
+  const origin = currentServerOrigin();
   if (!sessionToken || !origin) return;
   try {
     const device = await Notifications.getExpoPushTokenAsync();
@@ -148,12 +153,20 @@ export async function adoptSession(user: SessionUser) {
   emit();
 }
 
+function configuredOrigin(): string {
+  try { return new URL(SERVER_URL).origin; } catch { return ''; }
+}
+
 export async function restoreSession(): Promise<SessionUser | null> {
   try {
     const raw = await SecureStore.getItemAsync(STORE_KEY);
     if (!raw) return null;
     const user = JSON.parse(raw) as SessionUser;
-    if (!user?.token || !user.id) return null;
+    const origin = configuredOrigin();
+    if (!user?.token || !user.id || !user.serverOrigin || user.serverOrigin !== origin) {
+      await SecureStore.deleteItemAsync(STORE_KEY);
+      return null;
+    }
     current = user;
     adoptUser(user.id);
     emit();
@@ -189,7 +202,7 @@ export async function logout(): Promise<{ serverRevoked: boolean }> {
   loggingOut = true;
   const startedEpoch = epoch;
   const token = current?.token || '';
-  const serverOrigin = (SERVER_URL || '').replace(/\/+$/, '');
+  const serverOrigin = currentServerOrigin();
   const pushToken = devicePushToken;
   abortInflight();
   endListeners.forEach((fn) => {

@@ -39,7 +39,7 @@ import {
   View,
 } from 'react-native';
 import ChibiSprite from '../../components/ChibiSprite';
-import { C, SERVER_URL, getCurrentUserId, scopedKey } from '../../constants/theme';
+import { C, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../../constants/theme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -707,7 +707,7 @@ export default function CalendarScreen() {
 
       // ★ DDL 自定义提前天数存本机（通知在本机调度，存本机即可）
       if (taskId && newOffsets && newOffsets.length > 0) {
-        await AsyncStorage.setItem(scopedKey(`task_ddl_${taskId}`), JSON.stringify(newOffsets)).catch(() => {});
+        await writeScoped(`task_ddl_${taskId}`, JSON.stringify(newOffsets)).catch(() => {});
       }
 
       if (newDueTime && taskId) {
@@ -777,11 +777,11 @@ export default function CalendarScreen() {
     setEditRepeat(task.repeat_type || 'none');
     setShowEditCat(false);
     try {
-      const note = await AsyncStorage.getItem(scopedKey(`task_note_${task.id}`));
+      const note = await readScoped(`task_note_${task.id}`);
       setEditNote(note || '');
     } catch { setEditNote(''); }
     try {
-      const off = await AsyncStorage.getItem(scopedKey(`task_ddl_${task.id}`));
+      const off = await readScoped(`task_ddl_${task.id}`);
       setEditOffsets(off ? JSON.parse(off) : null);
     } catch { setEditOffsets(null); }
     setShowEditModal(true);
@@ -802,13 +802,13 @@ export default function CalendarScreen() {
       });
       // ★ 备注存本机
       try {
-        if (editNote.trim()) await AsyncStorage.setItem(scopedKey(`task_note_${editTask.id}`), editNote.trim());
-        else await AsyncStorage.removeItem(scopedKey(`task_note_${editTask.id}`));
+        if (editNote.trim()) await writeScoped(`task_note_${editTask.id}`, editNote.trim());
+        else await removeScoped(`task_note_${editTask.id}`);
       } catch {}
       // ★ DDL 自定义提前天数存本机
       try {
-        if (editOffsets && editOffsets.length > 0) await AsyncStorage.setItem(scopedKey(`task_ddl_${editTask.id}`), JSON.stringify(editOffsets));
-        else await AsyncStorage.removeItem(scopedKey(`task_ddl_${editTask.id}`));
+        if (editOffsets && editOffsets.length > 0) await writeScoped(`task_ddl_${editTask.id}`, JSON.stringify(editOffsets));
+        else await removeScoped(`task_ddl_${editTask.id}`);
       } catch {}
       await cancelNotifs(editTask.notification_id);
       if (editDueTime) {
@@ -832,8 +832,8 @@ export default function CalendarScreen() {
         try {
           await cancelNotifs(task.notification_id);
           await api.delete(`${SERVER_URL}/tasks/${task.id}`);
-          await AsyncStorage.removeItem(scopedKey(`task_note_${task.id}`)).catch(() => {});
-          await AsyncStorage.removeItem(scopedKey(`task_ddl_${task.id}`)).catch(() => {});
+          await removeScoped(`task_note_${task.id}`).catch(() => {});
+          await removeScoped(`task_ddl_${task.id}`).catch(() => {});
           setTasks(prev => prev.filter(t => t.id !== task.id));
         } catch { Alert.alert('删除失败'); }
       }},

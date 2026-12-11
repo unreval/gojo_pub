@@ -54,23 +54,86 @@ export function activeUserId() {
   return FIXED_USER_ID;
 }
 
-/** 私人缓存键。主题和服务器地址不要用这个。 */
+/** 正式包只接受 https。开发模式或 EXPO_PUBLIC_ALLOW_HTTP=1 才允许 http。 */
+export function allowInsecureHttp(): boolean {
+  if (process.env.EXPO_PUBLIC_ALLOW_HTTP === '1') return true;
+  return (globalThis as { __DEV__?: boolean }).__DEV__ === true;
+}
+
+/** 登录、注册、设置、恢复默认和启动时读出的地址都走这里。 */
+export function checkServerUrl(raw: string): string {
+  const text = (raw || '').trim();
+  if (!text) throw new Error('请填写后端地址');
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error(allowInsecureHttp() ? '地址必须以 http:// 或 https:// 开头' : '地址必须以 https:// 开头');
+  }
+  if (url.username || url.password) throw new Error('地址里不能带用户名或密码');
+  const https = url.protocol === 'https:';
+  const http = url.protocol === 'http:' && allowInsecureHttp();
+  if (!https && !http) {
+    throw new Error(allowInsecureHttp() ? '地址必须以 http:// 或 https:// 开头' : '地址必须以 https:// 开头');
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  const port = url.port ? `:${url.port}` : '';
+  return `${url.protocol}//${url.hostname}${port}${path === '/' ? '' : path}`;
+}
+
+export function serverOriginOf(raw: string): string {
+  return new URL(checkServerUrl(raw)).origin;
+}
+
+/** 私人缓存键，带上服务器 origin 和用户。主题和服务器地址不要用这个。 */
 export function scopedKey(name: string) {
+  let origin = '';
+  try { origin = new URL(SERVER_URL).origin; } catch { origin = SERVER_URL || ''; }
+  return `u:${encodeURIComponent(origin)}:${FIXED_USER_ID}:${name}`;
+}
+
+function legacyScopedKey(name: string) {
   return `u:${FIXED_USER_ID}:${name}`;
 }
 
+/** 第一次读到旧键时迁到当前服务器，避免两台服务器串缓存。 */
+export async function readScoped(name: string): Promise<string | null> {
+  const next = scopedKey(name);
+  const found = await AsyncStorage.getItem(next);
+  if (found != null) return found;
+  const old = legacyScopedKey(name);
+  const legacy = await AsyncStorage.getItem(old);
+  if (legacy == null) return null;
+  await AsyncStorage.setItem(next, legacy);
+  await AsyncStorage.removeItem(old);
+  return legacy;
+}
+
+export async function writeScoped(name: string, value: string): Promise<void> {
+  await AsyncStorage.setItem(scopedKey(name), value);
+  await AsyncStorage.removeItem(legacyScopedKey(name));
+}
+
+export async function removeScoped(name: string): Promise<void> {
+  await AsyncStorage.removeItem(scopedKey(name));
+  await AsyncStorage.removeItem(legacyScopedKey(name));
+}
+
 export const setServerUrl = async (url: string) => {
-  SERVER_URL = url.replace(/\/+$/, '');
+  SERVER_URL = checkServerUrl(url);
   try { await AsyncStorage.setItem('server_url', SERVER_URL); } catch {}
+  return SERVER_URL;
 };
 
-/** 启动时只恢复服务器地址。用户是谁由登录会话决定。 */
+/** 启动时只恢复服务器地址。不合法的已存地址退回默认。 */
 export async function loadAppConfig() {
   try {
     const saved = await AsyncStorage.getItem('server_url');
-    if (saved) SERVER_URL = saved;
+    SERVER_URL = checkServerUrl(saved || DEFAULT_SERVER_URL);
+    if (saved && saved !== SERVER_URL) await AsyncStorage.setItem('server_url', SERVER_URL);
   } catch (e) {
     console.warn('[theme] loadAppConfig failed', e);
+    try { SERVER_URL = checkServerUrl(DEFAULT_SERVER_URL); } catch { SERVER_URL = DEFAULT_SERVER_URL; }
   }
 }
 

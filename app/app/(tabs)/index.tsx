@@ -1,5 +1,4 @@
 // app/(tabs)/index.tsx
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../../services/api';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,7 +7,7 @@ import {
   TouchableOpacity, View
 } from 'react-native';
 import ChibiSprite from '../../components/ChibiSprite';
-import { C, SERVER_URL, getCurrentUserId, scopedKey } from '../../constants/theme';
+import { C, SERVER_URL, getCurrentUserId, readScoped, writeScoped } from '../../constants/theme';
 
 const DIARY_CHARACTER = 'gojo';   
 const STATS_THROTTLE_MS = 30_000;   // ★ 30 秒内不重复调 /stats
@@ -103,7 +102,7 @@ export default function HomeScreen() {
 
   const loadDays = useCallback(async () => {
     try {
-      const cached = await AsyncStorage.getItem(scopedKey('gojo_chat_days'));
+      const cached = await readScoped('gojo_chat_days');
       if (cached) setChatDays(Number(cached));
     } catch {}
     // ★ 节流:30 秒内已经调过就直接用缓存,不再打接口
@@ -118,7 +117,7 @@ export default function HomeScreen() {
       const d = Number(res.data?.total_days);
       if (!isNaN(d)) {
         setChatDays(d);
-        AsyncStorage.setItem(scopedKey('gojo_chat_days'), String(d)).catch(() => {});
+        writeScoped('gojo_chat_days', String(d)).catch(() => {});
       }
     } catch (e: any) {
       console.warn('load stats', e?.message);

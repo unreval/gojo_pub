@@ -28,7 +28,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
 import PendingTransactionCard, { Account as AcctType } from '../../components/PendingTransactionCard'; // ★ 记账确认卡
-import { C, SERVER_URL, activeUserId, nowTime, scopedKey } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId, nowTime, readScoped, writeScoped } from '../../constants/theme';
 import type { Message } from '../../types/message';
 
 Notifications.setNotificationHandler({
@@ -246,8 +246,8 @@ export default function ChatRoom() {
             setHasMore(!!res.data.has_more);   // ★ 还有更早的消息可往前翻
             // ★ 进群即已读：记录当前消息总数，列表页据此算未读红点
             try {
-              await AsyncStorage.setItem(
-                scopedKey(`group_read_count_${groupId}`),
+              await writeScoped(
+                `group_read_count_${groupId}`,
                 String(res.data.msg_count ?? serverMsgs.length)
               );
             } catch {}
@@ -314,9 +314,9 @@ export default function ChatRoom() {
   const bumpRead = async (delta: number) => {
     if (!isGroup || groupId == null) return;
     try {
-      const k = scopedKey(`group_read_count_${groupId}`);
-      const v = parseInt((await AsyncStorage.getItem(k)) || '0', 10);
-      await AsyncStorage.setItem(k, String(v + delta));
+      const name = `group_read_count_${groupId}`;
+      const v = parseInt((await readScoped(name)) || '0', 10);
+      await writeScoped(name, String(v + delta));
     } catch {}
   };
 
@@ -1083,7 +1083,7 @@ export default function ChatRoom() {
           // ★ 群聊以服务器为准：不清服务器的话，一进群又全回来了
           if (isGroup && groupId != null) {
             try { await api.delete(`${scope.server}/group/${groupId}/messages`); } catch {}
-            try { await AsyncStorage.setItem(scopedKey(`group_read_count_${groupId}`), '0'); } catch {}
+            try { await writeScoped(`group_read_count_${groupId}`, '0'); } catch {}
           }
         }
       },

@@ -13,8 +13,8 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, SERVER_URL, DEFAULT_SERVER_URL, setServerUrl } from '../../constants/theme';
-import { currentIsAdmin, currentUsername, logout } from '../../services/session';
+import { C, SERVER_URL, DEFAULT_SERVER_URL, allowInsecureHttp, checkServerUrl, serverOriginOf, setServerUrl } from '../../constants/theme';
+import { currentIsAdmin, currentServerOrigin, currentToken, currentUsername, logout } from '../../services/session';
 
 // 所有可改字段（和后端 route_settings.py 的 ALLOWED 对齐）
 const FIELDS = [
@@ -79,30 +79,49 @@ export default function SettingsScreen() {
     } finally { setTesting(false); }
   };
 
-  const saveUrl = async () => {
-    const v = urlInput.trim();
-    if (!v) { Alert.alert('提示', '请填写后端地址'); return; }
-    if (!/^https?:\/\//.test(v)) {
-      Alert.alert('提示', '地址必须以 https:// 开头');
+  const commitUrl = async (next: string) => {
+    const loggedIn = !!currentToken();
+    if (loggedIn) await logout();
+    await setServerUrl(next);
+    setUrlInput(next);
+    if (loggedIn) {
+      router.replace('/login');
       return;
     }
-    await setServerUrl(v);
-    await loadSettings(v);
-    Alert.alert('已保存', '后端地址已更新');
+    if (admin) await loadSettings(next);
+    else Alert.alert('已保存', '后端地址已更新');
   };
 
-  const resetUrl = () => {
-    if (!DEFAULT_SERVER_URL) {
-      Alert.alert('提示', '没有默认地址，请手动填写');
+  const saveCheckedUrl = (raw: string) => {
+    let next = '';
+    try { next = checkServerUrl(raw); }
+    catch (e: any) { Alert.alert('提示', e?.message || '地址不正确'); return; }
+    const loggedIn = !!currentToken();
+    const changed = next !== SERVER_URL || (loggedIn && serverOriginOf(next) !== currentServerOrigin());
+    if (!changed) {
+      setUrlInput(next);
+      Alert.alert('已保存', '后端地址已更新');
       return;
     }
-    Alert.alert('恢复默认', `恢复为 ${DEFAULT_SERVER_URL}？`, [
+    if (loggedIn) {
+      Alert.alert('更换服务器会退出登录', '确定后会先退出当前账号，再保存新地址。', [
+        { text: '取消', style: 'cancel' },
+        { text: '确定', onPress: () => { void commitUrl(next); } },
+      ]);
+      return;
+    }
+    void commitUrl(next);
+  };
+
+  const saveUrl = () => saveCheckedUrl(urlInput);
+
+  const resetUrl = () => {
+    let next = '';
+    try { next = checkServerUrl(DEFAULT_SERVER_URL); }
+    catch (e: any) { Alert.alert('提示', e?.message || '没有默认地址，请手动填写'); return; }
+    Alert.alert('恢复默认', `恢复为 ${next}？`, [
       { text: '取消', style: 'cancel' },
-      { text: '确定', onPress: async () => {
-        await setServerUrl(DEFAULT_SERVER_URL);
-        setUrlInput(DEFAULT_SERVER_URL);
-        await loadSettings(DEFAULT_SERVER_URL);
-      }},
+      { text: '确定', onPress: () => saveCheckedUrl(next) },
     ]);
   };
 
@@ -182,7 +201,7 @@ export default function SettingsScreen() {
           <View style={s.card}>
             <ActivityIndicator color={C.accent} />
             <Text style={[s.hint, { textAlign: 'center', marginTop: 10 }]}>
-              加载后端配置中…{'\n'}连不上就先检查上面的地址（必须 https:// 开头）
+              加载后端配置中…{'\n'}连不上就先检查上面的地址（{allowInsecureHttp() ? '开发环境可以填 http://' : '必须以 https:// 开头'}）
             </Text>
           </View>
         ) : null}

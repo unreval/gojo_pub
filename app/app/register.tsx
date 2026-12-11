@@ -4,7 +4,7 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet,
   Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { C, DEFAULT_SERVER_URL, SERVER_URL, setServerUrl } from '../constants/theme';
+import { C, DEFAULT_SERVER_URL, SERVER_URL, checkServerUrl, serverOriginOf, setServerUrl } from '../constants/theme';
 import { api } from '../services/api';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
 import { adoptSession, syncDevicePush } from '../services/session';
@@ -20,7 +20,13 @@ export default function RegisterScreen() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    const url = (server.trim() || DEFAULT_SERVER_URL).replace(/\/+$/, '');
+    let url = '';
+    try {
+      url = checkServerUrl(server.trim() || DEFAULT_SERVER_URL);
+    } catch (e: any) {
+      setError(e?.message || '地址不正确');
+      return;
+    }
     const name = username.trim().toLowerCase();
     if (!/^[a-z0-9_]{3,32}$/.test(name)) { setError('用户名要 3 到 32 位小写字母、数字或下划线'); return; }
     if (password.length < 8 || password.length > 256) { setError('密码要 8 到 256 位'); return; }
@@ -39,6 +45,7 @@ export default function RegisterScreen() {
         id: user.id,
         username: user.username,
         isAdmin: !!user.is_admin,
+        serverOrigin: serverOriginOf(url),
       });
       await purgeUnscopedPrivateCache();
       await syncDevicePush();
