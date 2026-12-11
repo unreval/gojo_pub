@@ -877,7 +877,10 @@ def extract_and_save_memory(user_id, user_text, assistant_text, character_id=DEF
         char_names = _all_character_names()
         from characters import get_character
         char = get_character(character_id)
-        char_name = char['name'] if char else character_id
+        if not char:
+            print(f'[memory] 角色 {character_id} 不存在，跳过提取')
+            return False
+        char_name = char['name']
 
         now = datetime.now(CN_TZ)
         today_str = now.strftime('%Y-%m-%d')

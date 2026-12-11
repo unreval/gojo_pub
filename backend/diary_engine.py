@@ -39,7 +39,10 @@ def generate_char_diary(character_id, user_id, topic=None):
         return None
     try:
         char = get_character(character_id)
-        char_name = char['name'] if char else character_id
+        if not char:
+            print(f'[diary] 角色 {character_id} 不存在，跳过写日记')
+            return None
+        char_name = char['name']
 
         # 素材：最近对话 + 羁绊记忆 + 关于她的事实 + 相处天数
         shorts = get_short_memory(user_id, 8, character_id)
@@ -364,7 +367,10 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
             return None
 
         char = get_character(character_id)
-        char_name = char['name'] if char else character_id
+        if not char:
+            print(f'[diary] 角色 {character_id} 不存在，跳过事件日记')
+            return None
+        char_name = char['name']
 
         judge_prompt = f'''下面是{char_name}和她刚刚的一轮对话。请判断：这轮对话里，有没有出现【值得他写进私人日记的大事】？
 

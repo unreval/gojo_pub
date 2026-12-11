@@ -148,6 +148,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 
     char = get_character(character_id)
     if not char:
+        print(f'[diary_scheduler] 角色 {character_id} 不存在，跳过留言反应')
         return
     char_name = char['name']
     voice_id = char.get('voice_id')

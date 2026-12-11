@@ -28,7 +28,7 @@ from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
 from db import get_conn
 from utils import ingest_model_output, finalize_user_messages
-from prompt import build_system_blocks, log_cache_usage
+from prompt import CharacterMissing, build_system_blocks, log_cache_usage
 from user_memory import (
     save_short_memory, get_short_memory,
     update_chat_days,
@@ -205,7 +205,10 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     if limited:
         return limited
     recall_query = user_text if user_text else ''
-    system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    try:
+        system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    except CharacterMissing:
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     # ── 调用 Claude Vision ──
     # ★ v3: 每次调用现取 client + model,读 App 里最新配置

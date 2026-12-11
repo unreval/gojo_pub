@@ -141,7 +141,7 @@ AUDIT = '''
 | `smart_recall.two_level_recall` | 事实、羁绊、告知都是 `user_id` 且 `character_id`（事实含 shared 桶）。排序规则没改 |
 | `memory_search.search_long_memory` / `search_bond_memory` | 先按 `user_id` 和 `character_id` 取出候选，再只在这些 id 里排序 |
 | `characters.retrieve_character_memory` | 只 `character_id` |
-| `prompt` 角色定义 | `get_character(character_id)`，不查主人。调用方必须已经核对过归属。找不到时回退默认角色，见待决定 9 |
+| `prompt` 角色定义 | `get_character(character_id)`，不查主人。调用方必须已经核对过归属。找不到就抛错：接口 404，后台任务跳过并记日志 |
 | `prompt` 关系阶段 | `build_relation_rules` → `build_state_summary(user_id, character_id)`；表态 `rel_declared_stance` 按这两个字段 |
 | `prompt` 经期 | `period_records` 只有 `user_id`，见待决定 8 |
 | `prompt` 开场白 / 上一条回复 | `get_recent_openings` / `get_last_assistant_reply` |
@@ -175,7 +175,7 @@ AUDIT = '''
 6. 已决定并实现。全库没有生产代码入队群记忆任务，群聊已下线。`enqueue_group_extraction` 和群提取函数已删除。删除护栏只接受私人任务；对应测试改成私人提取。
 7. 已决定：维持。向量缓存键仍是行 id。检索先按用户和角色筛候选，再排序。
 8. 已决定：维持。`tasks`、`accounts`、`accounting_records`、`period_records`、`user_stats`、`push_token` 只按 `user_id` 隔离，不加 `character_id`。
-9. `prompt._build_prompt_parts` 找不到角色时会套用 `DEFAULT_CHARACTER_ID` 的人设。建议：找不到就用人设空串，不要套别人的角色。本步不改，避免改变“角色缺失时回复用谁的人设”。HTTP 和后台入口在调用前已经核对主人。
+9. 已决定并实现。拼 prompt 时找不到角色就抛 `CharacterMissing`。聊天接口返回 404。写日记、事件日记、留言反应和记忆提取跳过并记日志，不用默认人设，也不用角色 id 充当名字。
 10. 已决定：本阶段不做去重。以后若做，键里必须带上 `user_id` 和 `character_id`。
 11. `_char_names_cache` 是全服角色名，会写进记忆提取的提示词当违禁词。建议：缓存键加上 `user_id`，只取该用户自己的角色名。本步不改，避免提取结果跟着变。
 '''

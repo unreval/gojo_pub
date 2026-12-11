@@ -29,7 +29,7 @@ from characters import get_owned_character
 from config import EMOTIONS, TTS_PROVIDER
 from db import get_conn
 from memory_jobs import enqueue_private_extraction
-from prompt import build_system_blocks, log_cache_usage
+from prompt import CharacterMissing, build_system_blocks, log_cache_usage
 from task_dedup import find_similar_task   # ★ 模糊去重：同时段+意思相近就算同一件事
 from tasks import (
     find_duplicate_task,
@@ -375,11 +375,16 @@ def _prepare_turn(data):
     if short_memories:
         recall_query = user_text + ' ' + ' '.join(c for _, c in short_memories[-2:])
 
+    try:
+        system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    except CharacterMissing:
+        return None, ({'error': 'not found'}, 404)
+
     return {
         'user_text': user_text, 'user_id': user_id, 'character_id': character_id,
         'char': char, 'total_days': total_days, 'short_memories': short_memories,
         'messages': messages,
-        'system_blocks': build_system_blocks(user_id, character_id, recall_query),
+        'system_blocks': system_blocks,
         'last_visible': '',   # 剥离内部状态后的可见原文，用于"纯日语救援"
     }, None
 
@@ -837,7 +842,10 @@ def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
     messages = [{'role': r, 'content': c} for r, c in short_memories]
     messages.append({'role': 'user', 'content': trigger})
 
-    system_blocks = build_system_blocks(user_id, character_id, task_title)
+    try:
+        system_blocks = build_system_blocks(user_id, character_id, task_title)
+    except CharacterMissing:
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     result = None
     for attempt in range(3):
