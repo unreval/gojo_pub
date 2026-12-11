@@ -1,5 +1,8 @@
+import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { adoptUser, SERVER_URL } from '../constants/theme';
+
+const LOGOUT_TIMEOUT_MS = 5000;
 
 const STORE_KEY = 'gojo_session';
 
@@ -93,18 +96,45 @@ export function onUnauthorized(sentToken: string | null, url: string): Promise<v
   return logout();
 }
 
-export async function syncDevicePush() {
-  if (!current?.token) return;
+/** 退出和推送注册都用这份请求：令牌在调用时写死，不再读全局拦截器。 */
+async function postSigned(origin: string, path: string, token: string, body: unknown) {
+  const url = `${origin.replace(/\/+$/, '')}${path}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);
   try {
-    const Notifications = await import('expo-notifications');
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+      redirect: 'manual',
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(String(response.status));
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function syncDevicePush() {
+  const sessionToken = current?.token || '';
+  const startedEpoch = epoch;
+  const origin = (SERVER_URL || '').replace(/\/+$/, '');
+  if (!sessionToken || !origin) return;
+  try {
     const device = await Notifications.getExpoPushTokenAsync();
-    const token = device?.data || '';
-    if (!token || !current?.token) return;
-    devicePushToken = token;
-    const { api } = await import('./api');
-    const base = (SERVER_URL || '').replace(/\/+$/, '');
-    if (!base) return;
-    await api.post(`${base}/push/register`, { token });
+    const pushToken = device?.data || '';
+    if (!pushToken || current?.token !== sessionToken || epoch !== startedEpoch) return;
+    await postSigned(origin, '/push/register', sessionToken, { token: pushToken });
+    if (current?.token !== sessionToken || epoch !== startedEpoch) {
+      await postSigned(origin, '/push/unregister', sessionToken, { token: pushToken }).catch(() => {});
+      return;
+    }
+    devicePushToken = pushToken;
   } catch {
     // 没有推送项目时跳过，退出登录也不会误删别人的设备。
   }
@@ -133,26 +163,64 @@ export async function restoreSession(): Promise<SessionUser | null> {
   }
 }
 
-export async function logout() {
-  if (loggingOut) return;
+async function forgetStoredSession(startedEpoch: number, token: string) {
+  const mine = startedEpoch + 1;
+  if (epoch !== mine) return;
+  try {
+    const raw = await SecureStore.getItemAsync(STORE_KEY);
+    let storedToken = '';
+    try { storedToken = raw ? (JSON.parse(raw) as SessionUser).token : ''; } catch { storedToken = ''; }
+    if (epoch !== mine) return;
+    if (storedToken && storedToken !== token) return;
+    await SecureStore.deleteItemAsync(STORE_KEY);
+  } catch { /* 已经空了 */ }
+  if (epoch !== mine && current) {
+    try { await SecureStore.setItemAsync(STORE_KEY, JSON.stringify(current)); } catch { /* 下次启动再恢复 */ }
+  }
+}
+
+/**
+ * 先用退出开始时的令牌吊销服务器会话并解绑推送，再清本地。
+ * 网络失败也清本地，但不表示服务器上已经退出。
+ * 途中如果换了新账号（epoch 变了），不能清掉新会话。
+ */
+export async function logout(): Promise<{ serverRevoked: boolean }> {
+  if (loggingOut) return { serverRevoked: false };
   loggingOut = true;
+  const startedEpoch = epoch;
+  const token = current?.token || '';
+  const serverOrigin = (SERVER_URL || '').replace(/\/+$/, '');
   const pushToken = devicePushToken;
   abortInflight();
   endListeners.forEach((fn) => {
     try { fn(); } catch { /* 页面已经卸掉 */ }
   });
+  let serverRevoked = false;
   try {
-    if (current?.token && pushToken) {
-      const { api } = await import('./api');
-      await api.post('/push/unregister', { token: pushToken }).catch(() => {});
+    if (token && serverOrigin) {
+      if (pushToken) {
+        try {
+          await postSigned(serverOrigin, '/push/unregister', token, { token: pushToken });
+        } catch { /* 解绑失败也要继续吊销令牌 */ }
+      }
+      try {
+        await postSigned(serverOrigin, '/auth/logout', token, {});
+        serverRevoked = true;
+      } catch { /* 网络失败时服务器上的令牌还在 */ }
     }
   } finally {
-    current = null;
-    devicePushToken = '';
-    adoptUser('');
-    epoch += 1;
-    try { await SecureStore.deleteItemAsync(STORE_KEY); } catch { /* 已经空了 */ }
-    loggingOut = false;
-    emit();
+    try {
+      if (epoch === startedEpoch) {
+        current = null;
+        devicePushToken = '';
+        adoptUser('');
+        epoch += 1;
+        emit();
+        await forgetStoredSession(startedEpoch, token);
+      }
+    } finally {
+      loggingOut = false;
+    }
   }
+  return { serverRevoked };
 }

@@ -21,7 +21,9 @@ api.interceptors.request.use((config) => {
   (config as { sentToken?: string | null }).sentToken = token;
   const raw = config.url || '';
   const base = (config.baseURL || SERVER_URL || '').replace(/\/+$/, '');
-  const full = raw.startsWith('http') ? raw : `${base}${raw.startsWith('/') ? '' : '/'}${raw}`;
+  const full = /^https?:\/\//i.test(raw) ? raw : `${base}${raw.startsWith('/') ? '' : '/'}${raw}`;
+  // 写回完整地址，相对路径才会真正打到配置的后端。
+  config.url = full;
   if (token && isBackendUrl(full)) {
     config.headers = config.headers || {};
     (config.headers as { Authorization?: string }).Authorization = `Bearer ${token}`;

@@ -12,16 +12,22 @@ jest.mock('expo-notifications', () => ({
   getPresentedNotificationsAsync: jest.fn(async () => []),
   cancelScheduledNotificationAsync: jest.fn(async () => {}),
   dismissNotificationAsync: jest.fn(async () => {}),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[device]' })),
 }));
 jest.mock('axios', () => {
+  const remember = (kind: string) => (fn: (config: unknown) => unknown) => {
+    const bag = ((globalThis as { __axiosHandlers?: Record<string, unknown[]> }).__axiosHandlers ||= {});
+    (bag[kind] ||= []).push(fn);
+    return 0;
+  };
   const api = {
     get: jest.fn(),
     post: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
     interceptors: {
-      request: { use: jest.fn() },
-      response: { use: jest.fn() },
+      request: { use: jest.fn(remember('request')) },
+      response: { use: jest.fn(remember('response')) },
     },
   };
   return { ...api, create: () => api };
