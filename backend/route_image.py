@@ -167,12 +167,14 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
         return JSONResponse({'error': '当前模型不支持看图'}, status_code=400)
 
     import base64
-    from image_store import normalize_image
+    from image_store import ImageTooLarge, normalize_image
     cleaned = []
     for img in images:
         try:
             raw = base64.b64decode(img['data'], validate=False)
             blob, media = normalize_image(raw)
+        except ImageTooLarge:
+            return JSONResponse({'error': '图片尺寸太大'}, status_code=400)
         except Exception:
             return JSONResponse({'error': '只接受 jpeg、png、webp'}, status_code=400)
         cleaned.append({

@@ -147,6 +147,11 @@ export async function syncDevicePush() {
 }
 
 export async function adoptSession(user: SessionUser) {
+  // 换号和退出一样，先停掉上一轮的请求和页面上还在播的声音。
+  abortInflight();
+  endListeners.forEach((fn) => {
+    try { fn(); } catch { /* 页面已经卸掉 */ }
+  });
   current = user;
   adoptUser(user.id);
   epoch += 1;

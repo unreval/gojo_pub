@@ -16,4 +16,10 @@ export interface Message {
   // ★ 记账升级：LLM 检测到消费/收入时用这两个字段承载确认卡数据
   pendingTx?: PendingTransaction;
   pendingStatus?: 'pending' | 'saved' | 'dismissed';
+  /** 服务器 chat_messages.id。没有表示还只在手机上。 */
+  serverId?: number;
+  /** 发送没成功。点气泡下的「发送失败」重发。 */
+  failed?: boolean;
+  /** 服务器上的图片地址，例如 /chat/images/1。 */
+  imageUrl?: string;
 }

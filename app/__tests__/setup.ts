@@ -42,3 +42,18 @@ jest.mock('expo-secure-store', () => {
   };
 }, { virtual: true });
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'b2e34ba6-0919-44a1-8bc0-c3b8e5e843ce' }));
+jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
+jest.mock('expo-blur', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return { BlurView: ({ children, ...props }: { children?: React.ReactNode }) => React.createElement(View, props, children) };
+});
+jest.mock('expo/fetch', () => ({
+  fetch: jest.fn(async () => { throw new Error('stream unavailable'); }),
+}));
+
+beforeEach(() => {
+  const streaming = require('expo/fetch') as { fetch: jest.Mock };
+  streaming.fetch.mockReset();
+  streaming.fetch.mockRejectedValue(new Error('stream unavailable'));
+});

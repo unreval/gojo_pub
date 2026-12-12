@@ -1,4 +1,5 @@
 """看图按当前模型判断；图片存成文件，同步只给地址。"""
+import base64
 import io
 import json
 
@@ -40,6 +41,35 @@ def _client():
     app.include_router(image_router)
     app.include_router(chat_router)
     return TestClient(app)
+
+
+def test_oversized_image_is_rejected_before_the_model(database, monkeypatch):
+    import route_image
+    from PIL import Image
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError('模型不该被调用')
+
+    monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 1)
+    monkeypatch.setattr(route_image, 'anthropic_create', forbidden)
+    monkeypatch.setattr(route_image, '_get_claude_client', forbidden)
+    monkeypatch.setattr(route_image, 'build_system_blocks', forbidden)
+    _settings(monkeypatch, {'LLM_PROVIDER': 'claude', 'ANTHROPIC_KEY': 'sk-test'})
+    client = _client()
+    token, _uid = _user('too_big')
+    headers = {'Authorization': 'Bearer ' + token}
+    created = client.post('/characters', json={'name': '甲', 'core_prompt': 'p'}, headers=headers)
+    cid = created.json()['id']
+    raw = io.BytesIO()
+    Image.new('RGB', (8, 8), 'red').save(raw, format='PNG')
+    rejected = client.post('/chat/image', json={
+        'character_id': cid,
+        'image_base64': base64.b64encode(raw.getvalue()).decode('ascii'),
+        'media_type': 'image/png',
+        'text': '太大',
+    }, headers=headers)
+    assert rejected.status_code == 400
+    assert rejected.json() == {'error': '图片尺寸太大'}
 
 
 def test_normalize_strips_exif_and_shrinks(database):

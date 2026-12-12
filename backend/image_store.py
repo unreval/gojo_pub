@@ -2,11 +2,20 @@
 import io
 import os
 import shutil
+import warnings
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
 from db import get_conn
+
+# 解压后超过这个像素数就拒绝，避免一张小文件展开成超大位图。
+Image.MAX_IMAGE_PIXELS = 40_000_000
+warnings.simplefilter('error', Image.DecompressionBombWarning)
+
+
+class ImageTooLarge(ValueError):
+    """像素数超过上限。"""
 
 _FORMATS = {
     'JPEG': 'image/jpeg',
@@ -25,6 +34,8 @@ def normalize_image(raw: bytes):
     try:
         img = Image.open(io.BytesIO(raw))
         img.load()
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise ImageTooLarge('图片尺寸太大') from exc
     except Exception as exc:
         raise ValueError('不是有效图片') from exc
     fmt = (img.format or '').upper()

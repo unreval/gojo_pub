@@ -46,14 +46,36 @@ api.interceptors.response.use(
   },
 );
 
-export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+function prepareFetch(input: RequestInfo | URL, init: RequestInit) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const token = currentToken();
   const headers = new Headers(init.headers || undefined);
   const sendAuth = !!token && isBackendUrl(url);
   if (sendAuth) headers.set('Authorization', `Bearer ${token}`);
   const signal = linkSignal(init.signal);
+  return { url, token, headers, signal, sendAuth };
+}
+
+export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const { url, token, headers, signal, sendAuth } = prepareFetch(input, init);
   const response = await fetch(url, { ...init, headers, signal, redirect: 'manual' });
+  if (response.status === 401) void onUnauthorized(sendAuth ? token : null, url);
+  return response;
+}
+
+/** 流式响应用 expo/fetch。令牌、401、换号取消和 apiFetch 同一套。 */
+export async function apiFetchStream(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  // require 而不是动态 import：Jest 不支持后者，单测里换不掉实现。
+  const { fetch: expoFetch } = require('expo/fetch') as { fetch: typeof fetch };
+  const { url, token, headers, signal, sendAuth } = prepareFetch(input, init);
+  const { body, ...rest } = init;
+  const response = await expoFetch(url, {
+    ...rest,
+    headers,
+    signal,
+    redirect: 'manual',
+    ...(body != null ? { body } : {}),
+  });
   if (response.status === 401) void onUnauthorized(sendAuth ? token : null, url);
   return response;
 }

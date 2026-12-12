@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import axios from 'axios';
 import ChatRoom from '../app/chat/[id]';
+import { ThemeProvider } from '../theme';
 import { FIXED_USER_ID, SERVER_URL, setServerUrl } from '../constants/theme';
 import { messageKey } from '../services/characterStorage';
 
@@ -47,7 +48,7 @@ test('audio cache write failure keeps the text reply and does not show a connect
     messages: [{ jp: '音频失败后的文字回复', zh: '', audio_b64: 'a'.repeat(120) }],
   } });
 
-  const chat = render(<ChatRoom />);
+  const chat = render(<ThemeProvider><ChatRoom /></ThemeProvider>);
   await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)); });
   await waitFor(() => expect(chat.getByPlaceholderText('说点什么...')).toBeTruthy());
   fireEvent.changeText(chat.getByPlaceholderText('说点什么...'), '你好');
@@ -68,7 +69,7 @@ test('an emoji-only reply without TTS appears without an audio write', async () 
     messages: [{ jp: '🙂', zh: '', audio_b64: '' }],
   } });
 
-  const chat = render(<ChatRoom />);
+  const chat = render(<ThemeProvider><ChatRoom /></ThemeProvider>);
   await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)); });
   await waitFor(() => expect(chat.getByPlaceholderText('说点什么...')).toBeTruthy());
   fireEvent.changeText(chat.getByPlaceholderText('说点什么...'), '表情');

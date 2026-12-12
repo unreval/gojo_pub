@@ -30,6 +30,7 @@ export const messageKey = (s: Scope) => `chat_v2:${token(s)}:messages`;
 export const unreadKey = (s: Scope) => `chat_v2:${token(s)}:unread`;
 export const proactiveKey = (s: Scope) => `chat_v2:${token(s)}:proactive`;
 export const audioDirectory = (s: Scope) => `${FileSystem.documentDirectory}chat_v2/${chunkToken(token(s)).join('/')}/files/`;
+export const imageDirectory = (s: Scope) => `${FileSystem.documentDirectory}chat_v2/${chunkToken(token(s)).join('/')}/images/`;
 export async function ensureAudioDirectory(s: Scope): Promise<void> {
   const dir = audioDirectory(s);
   const info = await FileSystem.getInfoAsync(dir);
@@ -231,6 +232,7 @@ export function cleanupCharacter(s: Scope): Promise<void> {
     for (const owned of scopes.values()) {
       await AsyncStorage.multiRemove([messageKey(owned), unreadKey(owned), proactiveKey(owned), `chat_v2:${token(owned)}:draft`]);
       await FileSystem.deleteAsync(audioDirectory(owned), { idempotent: true });
+      await FileSystem.deleteAsync(imageDirectory(owned), { idempotent: true });
       await AsyncStorage.removeItem(`chat_scope:${token(owned)}`);
     }
     const legacyRaw = await AsyncStorage.getItem(LEGACY_OWNER);

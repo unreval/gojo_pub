@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import ChatRoom from '../app/chat/[id]';
+import { ThemeProvider } from '../theme';
 import { FIXED_USER_ID, SERVER_URL, setServerUrl } from '../constants/theme';
 import { cancelFailedDeletion, messageKey, writeMessages } from '../services/characterStorage';
 import { deletePermanently } from '../services/characterDeletion';
@@ -39,7 +40,7 @@ test('real chat screen resumes sending after refusal cancellation; old response 
     if (url.endsWith('permanent-deletion')) return Promise.reject({ response: { status: 403 } });
     return new Promise(resolve => { resolveOld = resolve; });
   });
-  const old = render(<ChatRoom />);
+  const old = render(<ThemeProvider><ChatRoom /></ThemeProvider>);
   await waitFor(() => expect(old.getByText('保留的聊天')).toBeTruthy());
   fireEvent.changeText(old.getByPlaceholderText('说点什么...'), '删除前仍在等待的消息');
   fireEvent.press(old.getByText('发送'));
@@ -49,7 +50,7 @@ test('real chat screen resumes sending after refusal cancellation; old response 
   old.unmount(); await cancelFailedDeletion(s);
 
   (axios.post as jest.Mock).mockResolvedValue({ data: { messages: [{ jp: '恢复后的新回复', zh: '', audio_b64: '' }] } });
-  const resumed = render(<ChatRoom />);
+  const resumed = render(<ThemeProvider><ChatRoom /></ThemeProvider>);
   await waitFor(() => expect(resumed.getByText('保留的聊天')).toBeTruthy());
   fireEvent.changeText(resumed.getByPlaceholderText('说点什么...'), '恢复后继续聊天');
   fireEvent.press(resumed.getByText('发送'));
