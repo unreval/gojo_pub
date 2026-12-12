@@ -19,7 +19,7 @@ import { useTheme } from '../theme/ThemeProvider';
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, fonts, type } = useTheme();
+  const { colors, fonts, type, reduceTransparency } = useTheme();
   const [server, setServer] = useState(SERVER_URL);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -56,20 +56,19 @@ export default function LoginScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingTop: Math.max(insets.top, 24) + 48, paddingHorizontal: 24, paddingBottom: insets.bottom + 32, gap: 26 }}
+          contentContainerStyle={{ paddingTop: insets.top + 42, paddingHorizontal: 24, paddingBottom: insets.bottom + 32, gap: 26 }}
         >
           <View style={{ alignItems: 'center', gap: 12 }}>
-            <View style={{
-              width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
-              backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.line,
-            }}>
-              <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: colors.ink }} />
-            </View>
+            <Text
+              accessibilityRole="image"
+              accessibilityLabel="Dreamlight"
+              style={{ fontFamily: fonts.title, fontSize: 40, lineHeight: 48, color: colors.ink }}
+            >D</Text>
             <Text accessibilityRole="header" style={{ fontFamily: fonts.title, fontSize: 26, color: colors.text }}>Dreamlight</Text>
-            <Text style={{ fontSize: 14, color: colors.sub }}>欢迎回来，他在等你</Text>
+            <Text style={{ fontFamily: fonts.japanese, fontSize: 14, color: colors.sub }}>欢迎回来，他在等你</Text>
           </View>
 
-          <GlassCard style={{ padding: 22, gap: space.lg }}>
+          <GlassCard style={{ padding: 22, gap: space.lg, borderRadius: 24, backgroundColor: reduceTransparency ? colors.opaque : colors.glass }}>
             <TextField
               label="用户名"
               value={username}
@@ -77,6 +76,8 @@ export default function LoginScreen() {
               placeholder="你的用户名"
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
             />
             <TextField
               label="密码"
@@ -85,15 +86,18 @@ export default function LoginScreen() {
               placeholder="至少 8 位"
               secureTextEntry
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="password"
+              textContentType="password"
             />
             <Button label={busy ? '登录中…' : '登录'} variant="ink" onPress={submit} disabled={busy} />
-            <Text style={{ alignSelf: 'center', color: colors.sub, fontSize: type.caption }}>忘记密码？请联系管理员重置</Text>
+            <Text style={{ alignSelf: 'center', color: colors.sub, fontSize: 12.5 }}>忘记密码？请联系管理员重置</Text>
           </GlassCard>
 
           {error ? <Text testID="auth-error" style={{ color: colors.danger, fontSize: type.caption, lineHeight: 18 }}>{error}</Text> : null}
           <ServerAddress value={server} onChangeText={setServer} />
 
-          <Text style={{ textAlign: 'center', color: colors.sub, fontSize: type.body }}>
+          <Text style={{ textAlign: 'center', color: colors.sub, fontSize: 14 }}>
             还没有账号？
             <Text style={{ color: colors.accent, fontWeight: '500' }} onPress={() => router.push('/register')}>用邀请码注册</Text>
           </Text>

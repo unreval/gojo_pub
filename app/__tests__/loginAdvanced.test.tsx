@@ -42,6 +42,16 @@ beforeEach(async () => {
 test('the server address stays visible and advanced edits use the same check', async () => {
   const ui = await renderReady(<LoginScreen />);
   expect(ui.getByText('Dreamlight')).toBeTruthy();
+  expect(ui.getByLabelText('Dreamlight')).toBeTruthy();
+  const username = ui.getByPlaceholderText('你的用户名');
+  expect(username.props.autoCapitalize).toBe('none');
+  expect(username.props.autoCorrect).toBe(false);
+  expect(username.props.autoComplete).toBe('username');
+  expect(username.props.textContentType).toBe('username');
+  const password = ui.getByPlaceholderText('至少 8 位');
+  expect(password.props.autoComplete).toBe('password');
+  expect(password.props.textContentType).toBe('password');
+  expect(password.props.secureTextEntry).toBe(true);
   expect(ui.getByText('欢迎回来，他在等你')).toBeTruthy();
   expect(ui.getByText(SERVER_URL)).toBeTruthy();
   expect(ui.queryByPlaceholderText('后端地址 https://...')).toBeNull();

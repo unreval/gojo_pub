@@ -418,7 +418,8 @@ export function useChatStream(chatId: string, textPath: string) {
     if (stopped() || !sameEpoch()) return;
     setMessages(merged.messages);
     remember(merged.messages);
-    if (merged.unread > 0 && !focusedRef.current) await setUnread(scope, merged.unread, true);
+    if (focusedRef.current) await setUnread(scope, 0);
+    else if (merged.unread > 0) await setUnread(scope, merged.unread, true);
   }, [alive, chatId, remember, scope]);
 
   const replay = useCallback(async (message: Message) => {

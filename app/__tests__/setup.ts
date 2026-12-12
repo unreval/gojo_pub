@@ -43,6 +43,12 @@ jest.mock('expo-secure-store', () => {
 }, { virtual: true });
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'b2e34ba6-0919-44a1-8bc0-c3b8e5e843ce' }));
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
+jest.mock('@expo/vector-icons', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name, ...props }: { name?: string }) => React.createElement(Text, props, name || '');
+  return { Ionicons: Icon };
+});
 jest.mock('expo-blur', () => {
   const React = require('react');
   const { View } = require('react-native');

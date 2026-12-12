@@ -1,174 +1,164 @@
-import DeleteCharacterModal, { DeleteTarget } from '../../components/DeleteCharacterModal';
-import { DeleteState, pendingDeletions } from '../../services/characterStorage';
-// 聊天 tab —— 角色列表
-// 点角色 → 进单聊；点 ➕ → 新建角色；长按 → 编辑/删除
-import { api } from '../../services/api';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import {
-  ActivityIndicator, Alert, Image, ScrollView, StatusBar,
-  StyleSheet, Text, TouchableOpacity, View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, SERVER_URL, activeUserId } from '../../constants/theme';
+import DeleteCharacterModal, { DeleteTarget } from '../../components/DeleteCharacterModal';
+import { PullDrawer, PullHint } from '../../components/nav/PullDrawer';
+import { AppBackground } from '../../components/ui/AppBackground';
+import { Avatar } from '../../components/ui/Avatar';
+import { GlassCard } from '../../components/ui/GlassCard';
+import { activeUserId, SERVER_URL } from '../../constants/theme';
+import { ListedCharacter, loadCharacterDirectory } from '../../services/characterDirectory';
+import { DeleteState, pendingDeletions } from '../../services/characterStorage';
+import { ChatSummary, loadChatSummary } from '../../services/chatSummary';
+import { pickMain, readMainCharacterId } from '../../services/mainCharacter';
+import { useTheme } from '../../theme/ThemeProvider';
 
-interface Character {
-  id: string;
-  name: string;
-  name_en?: string;
-  avatar_url?: string;
-  voice_id?: string;
-  greeting?: string;
+function visibleLine(character: ListedCharacter, preview: string): string {
+  const text = preview.trim();
+  if (text && text !== character.id && text !== `@${character.id}`) return text;
+  const greeting = (character.greeting || '').trim();
+  if (greeting && greeting !== character.id && greeting !== `@${character.id}`) return greeting;
+  return '还没有消息';
 }
-
-const ACCENTS = ['#5BC4FF', '#A78BFA', '#F59E0B', '#E8A0BF', '#34D399', '#60a5fa'];
 
 export default function ChatListScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [chars, setChars] = useState<Character[]>([]);
+  const { colors, fonts } = useTheme();
+  const [chars, setChars] = useState<ListedCharacter[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [target, setTarget] = useState<DeleteTarget | null>(null);
   const [pending, setPending] = useState<DeleteState[]>([]);
+  const [previews, setPreviews] = useState<Record<string, ChatSummary>>({});
+  const [mainId, setMainId] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(false);
 
-  const load = async () => {
-    setErr('');
-    setPending(await pendingDeletions(SERVER_URL, activeUserId()));
-    try {
-      const res = await api.get(`${SERVER_URL}/characters`, { timeout: 10000 });
-      setChars(res.data?.characters || []);
-    } catch (e: any) {
-      console.warn('[chat] load characters', e?.message);
-      setErr(`连不上后端（${SERVER_URL}）`);
+  const load = useCallback(async () => {
+    const user = activeUserId();
+    setPending(await pendingDeletions(SERVER_URL, user));
+    const saved = await readMainCharacterId(SERVER_URL, user);
+    const result = await loadCharacterDirectory(SERVER_URL, user);
+    setErr(result.error);
+    let shown = result.characters;
+    setChars((prev) => {
+      shown = result.error && prev.length ? prev : result.characters;
+      return shown;
+    });
+    setMainId(pickMain(shown, saved)?.id || null);
+    const list = shown;
+    const next: Record<string, ChatSummary> = {};
+    for (const character of list) {
+      next[character.id] = await loadChatSummary({ server: SERVER_URL, user, id: character.id });
     }
-  };
+    setPreviews(next);
+  }, []);
 
   useFocusEffect(useCallback(() => {
-    (async () => { setLoading(true); await load(); setLoading(false); })();
-  }, []));
+    let alive = true;
+    (async () => {
+      setLoading(true);
+      await load();
+      if (alive) setLoading(false);
+    })();
+    return () => { alive = false; };
+  }, [load]));
 
-  const del = (c: Character) => setTarget({ ...c, server: SERVER_URL, user: activeUserId() });
-
-  const longPress = (c: Character) => {
-    Alert.alert(c.name, undefined, [
-      { text: '✏️ 编辑角色', onPress: () => router.push(`/character/${c.id}` as any) },
-      { text: '🗑 彻底删除', style: 'destructive', onPress: () => del(c) },
+  const longPress = (character: ListedCharacter) => {
+    Alert.alert(character.name, undefined, [
+      { text: '编辑角色', onPress: () => router.push(`/character/${character.id}` as never) },
+      { text: '彻底删除', style: 'destructive', onPress: () => setTarget({ ...character, server: SERVER_URL, user: activeUserId() }) },
       { text: '取消', style: 'cancel' },
     ]);
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      {target && <DeleteCharacterModal target={target} onClose={() => { setTarget(null); load(); }} onComplete={() => { setTarget(null); load(); }} />}
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-
-      <View style={[s.header, { paddingTop: insets.top + 12 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>消息</Text>
-          <Text style={s.sub}>{chars.length} 个角色 · 长按可编辑</Text>
-        </View>
-        <TouchableOpacity
-          style={s.addBtn}
-          onPress={() => router.push('/character/new' as any)}
-          activeOpacity={0.8}
+    <AppBackground>
+      {target ? <DeleteCharacterModal target={target} onClose={() => { setTarget(null); load(); }} onComplete={() => { setTarget(null); load(); }} /> : null}
+      <PullDrawer visible={drawer} onClose={() => setDrawer(false)} />
+      <ScrollView
+        onScroll={(event) => { if (event.nativeEvent.contentOffset.y < -48) setDrawer(true); }}
+        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: insets.bottom + 120, gap: 14 }}
+      >
+        <PullHint onOpen={() => setDrawer(true)} />
+        <Text accessibilityRole="header" style={{ marginHorizontal: 6, fontFamily: fonts.title, fontSize: 26, color: colors.text }}>消息</Text>
+        {err ? (
+          <Text style={{ color: colors.danger, fontSize: 13, lineHeight: 18 }}>{err}</Text>
+        ) : null}
+        {loading && chars.length === 0 ? <ActivityIndicator color={colors.accent} /> : null}
+        {pending.map((item) => {
+          const name = chars.find((character) => character.id === item.id)?.name || '这个角色';
+          return (
+            <Pressable key={item.id} onPress={() => setTarget(item)} style={{ padding: 12, borderRadius: 14, backgroundColor: colors.soft }}>
+              <Text style={{ color: colors.danger, fontSize: 13 }}>
+                {name}：{item.phase === 'failed' ? '删除未执行或已回滚 · 点击取消／重试' : '删除操作待完成 · 点击查询／重试'}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {!loading && chars.length === 0 && !err ? (
+          <Text style={{ textAlign: 'center', color: colors.sub, fontSize: 14, marginTop: 24 }}>还没有角色</Text>
+        ) : null}
+        {chars.length > 0 ? (
+          <GlassCard style={{ borderRadius: 22, padding: 0, backgroundColor: colors.glass }}>
+            {chars.map((character, index) => {
+              const preview = previews[character.id];
+              const unread = preview?.unread || 0;
+              return (
+                <Pressable
+                  key={character.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={character.name}
+                  onPress={() => router.push(`/chat/${encodeURIComponent(character.id)}` as never)}
+                  onLongPress={() => longPress(character)}
+                  delayLongPress={400}
+                  style={{
+                    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14,
+                    borderBottomWidth: index === chars.length - 1 ? 0 : 1, borderBottomColor: colors.divider,
+                  }}
+                >
+                  <Avatar name={character.name} uri={character.avatar_url} size={50} />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, fontWeight: '500', color: colors.text }}>{character.name}</Text>
+                      {character.id === mainId ? (
+                        <Text style={{ fontSize: 10.5, color: colors.accent, backgroundColor: colors.soft, paddingHorizontal: 6, borderRadius: 6 }}>主角色</Text>
+                      ) : null}
+                      <Text style={{ marginLeft: 'auto', fontSize: 11.5, color: colors.sub }}>{preview?.timeLabel || ''}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.japanese, fontSize: 13.5, color: colors.sub }}>
+                        {visibleLine(character, preview?.text || '')}
+                      </Text>
+                      {unread > 0 ? (
+                        <View style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: colors.badge, alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ color: colors.onBadge, fontSize: 11 }}>{unread > 99 ? '99+' : String(unread)}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </GlassCard>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="添加角色"
+          onPress={() => router.push('/character/new' as never)}
+          style={{
+            alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6,
+            paddingHorizontal: 16, paddingVertical: 10, minHeight: 44, borderRadius: 20,
+            backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.line,
+          }}
         >
-          <Text style={s.addBtnText}>➕ 新角色</Text>
-        </TouchableOpacity>
-      </View>
-
-      {loading ? (
-        <View style={s.center}><ActivityIndicator color={C.accent} /></View>
-      ) : (
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
-          {pending.map(p => <TouchableOpacity key={p.id} onPress={() => setTarget(p)} style={s.errBox}>
-            <Text style={s.errText}>角色 {p.id}：{p.phase === 'failed' ? '删除未执行或已回滚 · 点击取消／重试' : '删除操作待完成 · 点击查询／重试'}</Text>
-          </TouchableOpacity>)}
-          {err ? (
-            <View style={s.errBox}>
-              <Text style={s.errText}>⚠️ {err}</Text>
-              <Text style={s.errHint}>去「⚙️ 设置」检查后端地址</Text>
-            </View>
-          ) : null}
-
-          {!err && chars.length === 0 && (
-            <View style={s.empty}>
-              <Text style={s.emptyEmoji}>🕳️</Text>
-              <Text style={s.emptyText}>还没有角色{'\n'}点右上角 ➕ 建一个吧</Text>
-            </View>
-          )}
-
-          {chars.map((c, i) => {
-            const accent = ACCENTS[i % ACCENTS.length];
-            return (
-              <TouchableOpacity
-                key={c.id}
-                style={s.row}
-                activeOpacity={0.8}
-                onPress={() => pending.some(p => p.id === c.id) ? del(c) : router.push(`/chat/${encodeURIComponent(c.id)}` as any)}
-                onLongPress={() => longPress(c)}
-                delayLongPress={400}
-              >
-                <View style={[s.avatar, { borderColor: accent, backgroundColor: accent + '22' }]}>
-                  {c.avatar_url ? (
-                    <Image source={{ uri: c.avatar_url }} style={s.avatarImg} />
-                  ) : (
-                    <Text style={[s.avatarText, { color: accent }]}>
-                      {(c.name || '?').slice(0, 1)}
-                    </Text>
-                  )}
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{c.name}</Text>
-                  <Text style={s.rowSub} numberOfLines={1}>
-                    {c.greeting || `@${c.id}`}
-                  </Text>
-                </View>
-                <Text style={s.arrow}>›</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      )}
-    </View>
+          <Ionicons name="add" size={16} color={colors.sub} />
+          <Text style={{ fontSize: 13, color: colors.sub }}>添加角色</Text>
+        </Pressable>
+      </ScrollView>
+    </AppBackground>
   );
 }
-
-const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    paddingHorizontal: 20, paddingBottom: 12,
-    borderBottomColor: C.border, borderBottomWidth: 1,
-  },
-  title: { color: C.text, fontSize: 28, fontWeight: '800' },
-  sub: { color: C.textDim, fontSize: 12, marginTop: 4 },
-  addBtn: {
-    paddingHorizontal: 14, paddingVertical: 9,
-    backgroundColor: C.accent, borderRadius: 20, marginTop: 4,
-  },
-  addBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  errBox: {
-    backgroundColor: C.expense + '22', borderColor: C.expense, borderWidth: 1,
-    borderRadius: 12, padding: 14, marginBottom: 16,
-  },
-  errText: { color: C.expense, fontSize: 13, fontWeight: '600' },
-  errHint: { color: C.textDim, fontSize: 11, marginTop: 6 },
-  empty: { alignItems: 'center', paddingTop: 80 },
-  emptyEmoji: { fontSize: 48, marginBottom: 12 },
-  emptyText: { color: C.textDim, fontSize: 14, textAlign: 'center', lineHeight: 22 },
-  row: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: C.card, borderColor: C.border, borderWidth: 1,
-    borderRadius: 16, padding: 14, marginBottom: 12,
-  },
-  avatar: {
-    width: 48, height: 48, borderRadius: 24, borderWidth: 1.5,
-    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-  },
-  avatarImg: { width: '100%', height: '100%' },
-  avatarText: { fontSize: 20, fontWeight: '800' },
-  rowTitle: { color: C.text, fontSize: 16, fontWeight: '600' },
-  rowSub: { color: C.textMute, fontSize: 12, marginTop: 3 },
-  arrow: { color: C.textMute, fontSize: 22, marginLeft: 8 },
-});

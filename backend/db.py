@@ -150,6 +150,9 @@ def init_db():
         cur.execute("ALTER TABLE characters ADD COLUMN IF NOT EXISTS canon_lock TEXT DEFAULT ''")
         cur.execute('ALTER TABLE characters ADD COLUMN IF NOT EXISTS owner_id TEXT')
         cur.execute('ALTER TABLE characters ALTER COLUMN owner_id SET NOT NULL')
+        # 旧库的 characters 是 CREATE TABLE IF NOT EXISTS 建的，后来才加 created_at。
+        # 缺这一列时 GET /characters 的 ORDER BY 会 500。
+        cur.execute('ALTER TABLE characters ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
 
         cur.execute('''CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,

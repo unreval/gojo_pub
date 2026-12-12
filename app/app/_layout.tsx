@@ -4,12 +4,12 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { C, loadAppConfig, SERVER_URL } from '../constants/theme';
+import { loadAppConfig, SERVER_URL } from '../constants/theme';
 import { initializeCharacterStorage } from '../services/characterStorage';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
 import { authRedirect } from '../services/routeGuard';
 import { currentToken, restoreSession, sessionEpoch, subscribeSession, syncDevicePush } from '../services/session';
-import { ThemeProvider } from '../theme';
+import { ThemeProvider, useTheme } from '../theme';
 
 export default function RootLayout() {
   return (
@@ -26,6 +26,7 @@ export default function RootLayout() {
 function RootNavigator() {
   const router = useRouter();
   const pathname = usePathname();
+  const { colors, resolvedMode } = useTheme();
   const [ready, setReady] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -58,15 +59,15 @@ function RootNavigator() {
 
   if (!ready) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={C.accent} />
+      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.accent} />
       </View>
     );
   }
 
   return (
     <>
-      <Stack key={String(epoch)} screenOptions={{ headerShown: false }}>
+      <Stack key={String(epoch)} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
         <Stack.Screen name="terms" />
@@ -87,7 +88,7 @@ function RootNavigator() {
         <Stack.Screen name="voice-call" />
         <Stack.Screen name="video-call" />
       </Stack>
-      <StatusBar style={pathname === '/login' || pathname === '/register' || pathname === '/terms' || pathname === '/privacy' ? 'dark' : 'light'} />
+      <StatusBar style={resolvedMode === 'dark' ? 'light' : 'dark'} />
     </>
   );
 }

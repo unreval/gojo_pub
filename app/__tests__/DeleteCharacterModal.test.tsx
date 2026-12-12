@@ -5,6 +5,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DeleteCharacterModal from '../components/DeleteCharacterModal';
 import ChatList from '../app/(tabs)/chat';
+import { ThemeProvider } from '../theme';
 import { setServerUrl, SERVER_URL, FIXED_USER_ID } from '../constants/theme';
 import { deletionState, isBlocked, messageKey, writeMessages } from '../services/characterStorage';
 import { deletePermanently } from '../services/characterDeletion';
@@ -87,9 +88,9 @@ test('cancelling rejected deletion refreshes the list and re-enables chat naviga
  (axios.post as jest.Mock).mockRejectedValueOnce({response:{status:403}});
  await expect(deletePermanently(t,'bad','op')).rejects.toThrow('未执行');
  (axios.get as jest.Mock).mockImplementation((url:string)=>Promise.resolve(url.endsWith('/characters')?{data:{characters:[{id:t.id,name:'恢复角色'}]}}:capabilities));
- const ui=render(<ChatList/>);
- await waitFor(()=>expect(ui.getByText('恢复角色')).toBeTruthy());
- await press(ui.getByText('恢复角色'));
+ const ui=render(<ThemeProvider><ChatList /></ThemeProvider>);
+ await waitFor(()=>expect(ui.getByText(/删除未执行或已回滚/)).toBeTruthy());
+ await press(ui.getByText(/删除未执行或已回滚/));
  await waitFor(()=>expect(ui.getByText('取消失败尝试并恢复聊天')).toBeTruthy());
  await press(ui.getByText('取消失败尝试并恢复聊天'));
  await waitFor(()=>expect(ui.queryByText(/删除未执行或已回滚/)).toBeNull());
@@ -100,9 +101,9 @@ test('cancelling rejected deletion refreshes the list and re-enables chat naviga
 test('long press opens edit/permanent-delete menu then the explicit confirmation',async()=>{
  await setServerUrl('https://list.test');const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  (axios.get as jest.Mock).mockImplementation((url:string)=>Promise.resolve(url.endsWith('/characters')?{data:{characters:[{id:'Gojo',name:'同名角色'}]}}:capabilities));
- const ui=await render(<ChatList/>);await waitFor(()=>expect(ui.getByText('同名角色')).toBeTruthy());
+ const ui=await render(<ThemeProvider><ChatList /></ThemeProvider>);await waitFor(()=>expect(ui.getByText('同名角色')).toBeTruthy());
  await fireEvent(ui.getByText('同名角色'),'longPress');expect(alert).toHaveBeenCalled();
- const buttons=alert.mock.calls[0][2]!;expect(buttons.map(b=>b.text)).toContain('🗑 彻底删除');
- await act(async()=>{buttons.find(b=>b.text==='🗑 彻底删除')!.onPress!();});
+ const buttons=alert.mock.calls[0][2]!;expect(buttons.map(b=>b.text)).toContain('彻底删除');
+ await act(async()=>{buttons.find(b=>b.text==='彻底删除')!.onPress!();});
  await waitFor(()=>expect(ui.getByText('永久删除角色')).toBeTruthy());expect(axios.post).not.toHaveBeenCalled();alert.mockRestore();
 });

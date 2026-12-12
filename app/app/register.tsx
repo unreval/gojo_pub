@@ -19,7 +19,7 @@ import { useTheme } from '../theme/ThemeProvider';
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, fonts, type } = useTheme();
+  const { colors, fonts, type, reduceTransparency } = useTheme();
   const [server, setServer] = useState(SERVER_URL);
   const [invite, setInvite] = useState('');
   const [username, setUsername] = useState('');
@@ -80,10 +80,10 @@ export default function RegisterScreen() {
 
           <View style={{ gap: 6, paddingHorizontal: 4 }}>
             <Text accessibilityRole="header" style={{ fontFamily: fonts.title, fontSize: 26, color: colors.text }}>注册</Text>
-            <Text style={{ color: colors.sub, fontSize: type.caption, lineHeight: 22 }}>现在是内测，需要邀请码才能注册。</Text>
+            <Text style={{ color: colors.sub, fontSize: 13.5, lineHeight: 22 }}>现在是内测，需要邀请码才能注册。</Text>
           </View>
 
-          <GlassCard style={{ padding: 22, gap: 14 }}>
+          <GlassCard style={{ padding: 22, gap: 14, borderRadius: 24, backgroundColor: reduceTransparency ? colors.opaque : colors.glass }}>
             <TextField
               label="邀请码"
               value={invite}
@@ -100,6 +100,8 @@ export default function RegisterScreen() {
               hint="只能用小写字母、数字和下划线，注册后不能改"
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
             />
             <TextField
               label="密码"
@@ -108,6 +110,9 @@ export default function RegisterScreen() {
               placeholder="至少 8 位"
               secureTextEntry
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="password"
             />
             <TextField
               label="再输一次密码"
@@ -116,6 +121,9 @@ export default function RegisterScreen() {
               placeholder="再输一次"
               secureTextEntry
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="password"
               error={mismatch ? '两次密码不一致' : undefined}
             />
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>

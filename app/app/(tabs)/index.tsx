@@ -1,16 +1,19 @@
-// app/(tabs)/index.tsx
-import { api } from '../../services/api';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ScrollView, StatusBar, StyleSheet, Text,
-  TouchableOpacity, View
-} from 'react-native';
-import ChibiSprite from '../../components/ChibiSprite';
-import { C, SERVER_URL, getCurrentUserId, readScoped, writeScoped } from '../../constants/theme';
+import React, { useCallback, useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PullDrawer, PullHint } from '../../components/nav/PullDrawer';
+import { AppBackground } from '../../components/ui/AppBackground';
+import { Avatar } from '../../components/ui/Avatar';
+import { GlassCard } from '../../components/ui/GlassCard';
+import { activeUserId, getCurrentUserId, readScoped, SERVER_URL, writeScoped } from '../../constants/theme';
+import { api } from '../../services/api';
+import { ListedCharacter, loadCharacterDirectory } from '../../services/characterDirectory';
+import { pickMain, readMainCharacterId } from '../../services/mainCharacter';
+import { todayKey } from '../../services/proactiveTasks';
+import { useTheme } from '../../theme/ThemeProvider';
 
-const DIARY_CHARACTER = 'gojo';   
-const STATS_THROTTLE_MS = 30_000;   // ★ 30 秒内不重复调 /stats
+const STATS_THROTTLE_MS = 30_000;
 
 // ── 60条今日悟语，约2个月不重复 ──
 const DAILY_MSGS = [
@@ -85,157 +88,138 @@ function getTodayMessage() {
   return DAILY_MSGS[dayOfYear % DAILY_MSGS.length];
 }
 
-// ★ 日记那格用 special 标记，点击时弹选单（Satoru的日记 / 我的日记），不是直接 push
-const TILES = [
-  { route: '/chat',       icon: '💬', label: '聊天', sub: '跟悟说话',  color: '#5BC4FF' },
-  { route: '/calendar',   icon: '📅', label: '日程', sub: '行程提醒',  color: '#A78BFA' },
-  { route: '/accounting', icon: '💰', label: '记账', sub: '收支记录',  color: '#34D399' },
-  { route: '/memory',     icon: '🧠', label: '记忆', sub: '悟记得的',  color: '#F59E0B' },
-  { route: '__diary__',   icon: '📔', label: '日记', sub: '悟的 & 你的', color: '#E8A0BF', special: 'diary' },
-];
+type DayTask = {
+  id: number | string;
+  title?: string;
+  due_date?: string | null;
+  due_time?: string | null;
+  repeat_type?: string | null;
+  completed?: boolean;
+  last_completed_date?: string | null;
+};
+
+function tasksToday(tasks: DayTask[], today: string): DayTask[] {
+  return tasks.filter((task) => {
+    if (!task.title) return false;
+    if (task.repeat_type === 'daily') return task.last_completed_date !== today;
+    return task.due_date === today && !task.completed;
+  }).slice(0, 4);
+}
 
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors, fonts } = useTheme();
   const [chatDays, setChatDays] = useState(0);
+  const [main, setMain] = useState<ListedCharacter | null>(null);
+  const [tasks, setTasks] = useState<DayTask[]>([]);
+  const [drawer, setDrawer] = useState(false);
   const todayMsg = getTodayMessage();
-  const lastStatsCallRef = useRef(0);   // ★ 上一次成功调 /stats 的时间戳
+  const lastStatsCallRef = useRef(0);
 
   const loadDays = useCallback(async () => {
     try {
       const cached = await readScoped('gojo_chat_days');
       if (cached) setChatDays(Number(cached));
-    } catch {}
-    // ★ 节流:30 秒内已经调过就直接用缓存,不再打接口
+    } catch { /* 天数先空着 */ }
     const now = Date.now();
-    if (now - lastStatsCallRef.current < STATS_THROTTLE_MS) {
-      return;
-    }
+    if (now - lastStatsCallRef.current < STATS_THROTTLE_MS) return;
     lastStatsCallRef.current = now;
     try {
       const uid = await getCurrentUserId();
       const res = await api.get(`${SERVER_URL}/stats`, { params: { user_id: uid }, timeout: 8000 });
-      const d = Number(res.data?.total_days);
-      if (!isNaN(d)) {
-        setChatDays(d);
-        writeScoped('gojo_chat_days', String(d)).catch(() => {});
+      const days = Number(res.data?.total_days);
+      if (!Number.isNaN(days)) {
+        setChatDays(days);
+        writeScoped('gojo_chat_days', String(days)).catch(() => {});
       }
-    } catch (e: any) {
-      console.warn('load stats', e?.message);
-      // ★ 失败允许下次立刻重试(不占节流窗口)
+    } catch {
       lastStatsCallRef.current = 0;
     }
   }, []);
 
-  useEffect(() => { loadDays(); }, [loadDays]);
-  useFocusEffect(useCallback(() => { loadDays(); }, [loadDays]));
+  const loadHome = useCallback(async () => {
+    await loadDays();
+    const user = activeUserId();
+    const [directory, saved] = await Promise.all([
+      loadCharacterDirectory(SERVER_URL, user),
+      readMainCharacterId(SERVER_URL, user),
+    ]);
+    setMain(pickMain(directory.characters, saved));
+    try {
+      const uid = await getCurrentUserId();
+      const res = await api.get(`${SERVER_URL}/tasks`, { params: { user_id: uid }, timeout: 8000 });
+      setTasks(tasksToday(res.data?.tasks || [], todayKey(new Date())));
+    } catch {
+      setTasks([]);
+    }
+  }, [loadDays]);
 
-  // ★ 点日记格 → 进日记首页
-  const openDiary = () => {
-    console.log('[home] tap 日记 tile → /diary');
-    router.push('/diary' as any);
-  };
-
-  const onTilePress = (tile: typeof TILES[number]) => {
-    if (tile.special === 'diary') openDiary();
-    else router.push(tile.route as any);
-  };
+  useFocusEffect(useCallback(() => { loadHome(); }, [loadHome]));
 
   const todayLabel = (() => {
-    const d = new Date();
+    const date = new Date();
     const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-    return `${d.getMonth() + 1}月${d.getDate()}日 ${weekdays[d.getDay()]}`;
+    return `${date.getMonth() + 1}月${date.getDate()}日 · ${weekdays[date.getDay()]}`;
   })();
+  const name = main?.name || '他';
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: C.bg }}
-      contentContainerStyle={s.container}
-      showsVerticalScrollIndicator={false}
-    >
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-
-      <View style={s.topRow}>
-        <View style={s.spriteWrap}>
-          <ChibiSprite pose="sit" size={120} />
+    <AppBackground>
+      <PullDrawer visible={drawer} onClose={() => setDrawer(false)} />
+      <ScrollView
+        onScroll={(event) => { if (event.nativeEvent.contentOffset.y < -48) setDrawer(true); }}
+        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 22, paddingBottom: insets.bottom + 120, gap: 18 }}
+      >
+        <PullHint onOpen={() => setDrawer(true)} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <Text style={{ fontFamily: fonts.japanese, fontSize: 15, color: colors.sub }}>{todayLabel}</Text>
+          <Text style={{ fontFamily: fonts.japanese, fontSize: 15, color: colors.sub }}>
+            第 <Text style={{ fontSize: 22, color: colors.accent }}>{chatDays}</Text> 天
+          </Text>
         </View>
-        <View style={s.topRight}>
-          <Text style={s.greeting}>你好呀 ✦</Text>
-          <Text style={s.todayLabel}>{todayLabel}</Text>
-          <View style={s.daysBadge}>
-            <Text style={s.daysNum}>{chatDays}</Text>
-            <Text style={s.daysText}> 天</Text>
+        <GlassCard style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: colors.glass }}>
+          <Avatar name={name} uri={main?.avatar_url} size={72} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontFamily: fonts.title, fontSize: 26, color: colors.text }}>你好呀</Text>
+            <Text style={{ fontFamily: fonts.japanese, fontSize: 14, lineHeight: 22, color: colors.sub }}>
+              {name}已经陪你{'\n'}走过 {chatDays} 天了
+            </Text>
           </View>
-          <Text style={s.daysSub}>悟陪伴你的日子</Text>
-        </View>
-      </View>
-
-      <View style={s.msgCard}>
-        <View style={s.msgBar} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.msgLabel}>今日悟语</Text>
-          <Text style={s.msgJp}>{todayMsg.jp}</Text>
-          <Text style={s.msgZh}>{todayMsg.zh}</Text>
-        </View>
-      </View>
-
-      <Text style={s.sectionTitle}>快捷入口</Text>
-      <View style={s.grid}>
-        {TILES.map(tile => (
-          <TouchableOpacity
-            key={tile.route}
-            style={s.tile}
-            activeOpacity={0.75}
-            onPress={() => onTilePress(tile)}
-          >
-            <View style={[s.tileDot, { backgroundColor: tile.color + '33' }]}>
-              <Text style={s.tileIcon}>{tile.icon}</Text>
-            </View>
-            <Text style={s.tileLabel}>{tile.label}</Text>
-            <Text style={s.tileSub}>{tile.sub}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={{ height: 32 }} />
-    </ScrollView>
+        </GlassCard>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="他的一天"
+          onPress={() => router.push(main ? `/diary/${encodeURIComponent(main.id)}` as never : '/diary' as never)}
+        >
+          <GlassCard style={{ padding: 16, borderRadius: 20, gap: 8, backgroundColor: colors.glass }}>
+            <Text style={{ fontSize: 12, color: colors.sub }}>他的一天</Text>
+            {tasks.length === 0 ? (
+              <Text style={{ fontFamily: fonts.title, fontSize: 18, color: colors.text }}>今天还没有安排</Text>
+            ) : tasks.map((task) => (
+              <Text key={String(task.id)} style={{ fontSize: 15, color: colors.text }}>
+                {task.due_time ? `${task.due_time}  ` : ''}{task.title}
+              </Text>
+            ))}
+          </GlassCard>
+        </Pressable>
+        <GlassCard style={{ padding: 16, borderRadius: 20, gap: 8, backgroundColor: 'transparent', borderColor: colors.line }}>
+          <Text style={{ fontSize: 12, letterSpacing: 2, color: colors.sub }}>今日悟语</Text>
+          <Text style={{ fontFamily: fonts.japanese, fontSize: 19, lineHeight: 32, color: colors.text }}>{todayMsg.jp}</Text>
+          <Text style={{ fontSize: 13, lineHeight: 21, color: colors.sub }}>{todayMsg.zh}</Text>
+        </GlassCard>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="去找他说话"
+          onPress={() => router.push(main ? `/chat/${encodeURIComponent(main.id)}` as never : '/(tabs)/chat' as never)}
+          style={{
+            height: 52, borderRadius: 26, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center',
+          }}
+        >
+          <Text style={{ color: colors.onInk, fontSize: 15, fontWeight: '500' }}>去找他说话</Text>
+        </Pressable>
+      </ScrollView>
+    </AppBackground>
   );
 }
-
-const s = StyleSheet.create({
-  container:  { padding: 24, paddingTop: 52 },
-  topRow:     { flexDirection: 'row', alignItems: 'center', gap: 20, marginBottom: 24 },
-  spriteWrap: {},
-  topRight:   { flex: 1 },
-  greeting:   { color: C.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
-  todayLabel: { color: C.textMute, fontSize: 12, marginTop: 2, marginBottom: 12 },
-  daysBadge:  { flexDirection: 'row', alignItems: 'baseline' },
-  daysNum:    { color: C.accent2 || '#5BC4FF', fontSize: 36, fontWeight: '800', letterSpacing: -1 },
-  daysText:   { color: C.accent2 || '#5BC4FF', fontSize: 18, fontWeight: '600' },
-  daysSub:    { color: C.textMute, fontSize: 11, marginTop: 2 },
-
-  msgCard: {
-    backgroundColor: C.card, borderRadius: 16,
-    borderWidth: 1, borderColor: C.border,
-    padding: 18, marginBottom: 28,
-    flexDirection: 'row', gap: 14,
-  },
-  msgBar:   { width: 3, borderRadius: 2, backgroundColor: C.accent2 || '#5BC4FF', alignSelf: 'stretch' },
-  msgLabel: { color: C.textMute, fontSize: 10, letterSpacing: 1.5, marginBottom: 8, textTransform: 'uppercase' },
-  msgJp:    { color: C.text, fontSize: 14, lineHeight: 22, fontWeight: '500', marginBottom: 6 },
-  msgZh:    { color: C.textMute, fontSize: 12, lineHeight: 18 },
-
-  sectionTitle: { color: C.textMute, fontSize: 11, letterSpacing: 1.5, marginBottom: 12, textTransform: 'uppercase' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  tile: {
-    width: '47%', backgroundColor: C.card,
-    borderRadius: 16, padding: 18,
-    borderWidth: 1, borderColor: C.border,
-  },
-  tileDot: {
-    width: 44, height: 44, borderRadius: 12,
-    alignItems: 'center', justifyContent: 'center', marginBottom: 12,
-  },
-  tileIcon:  { fontSize: 22 },
-  tileLabel: { color: C.text, fontSize: 15, fontWeight: '600', marginBottom: 3 },
-  tileSub:   { color: C.textMute, fontSize: 11 },
-});

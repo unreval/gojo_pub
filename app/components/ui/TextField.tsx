@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 import { radius, space } from '../../theme';
@@ -8,20 +9,6 @@ type Props = TextInputProps & {
   hint?: string;
   error?: string;
 };
-
-function EyeIcon({ slashed, color }: { slashed: boolean; color: string }) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={styles.eye}
-    >
-      <View style={[styles.eyeOutline, { borderColor: color }]} />
-      <View style={[styles.eyePupil, { backgroundColor: color }]} />
-      {slashed ? <View style={[styles.eyeSlash, { backgroundColor: color }]} /> : null}
-    </View>
-  );
-}
 
 /** secureTextEntry 为真时，右侧可以切换显示 / 隐藏。 */
 export function TextField({ label, hint, error, secureTextEntry = false, style, testID, ...inputProps }: Props) {
@@ -45,17 +32,21 @@ export function TextField({ label, hint, error, secureTextEntry = false, style, 
           testID={testID}
           placeholderTextColor={colors.placeholder}
           secureTextEntry={conceal}
-          style={[styles.input, { color: colors.text, fontSize: type.body, paddingRight: secureTextEntry ? 64 : space.md }]}
+          style={[styles.input, { color: colors.text, fontSize: type.body, paddingRight: secureTextEntry ? 52 : space.md }]}
         />
         {secureTextEntry ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={conceal ? '显示密码' : '隐藏密码'}
             onPress={() => setVisible((v) => !v)}
-            hitSlop={8}
+            hitSlop={4}
             style={styles.toggle}
           >
-            <EyeIcon slashed={!conceal} color={colors.sub} />
+            <Ionicons
+              name={conceal ? 'eye-outline' : 'eye-off-outline'}
+              size={22}
+              color={colors.sub}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -80,15 +71,13 @@ const styles = StyleSheet.create({
   },
   toggle: {
     position: 'absolute',
-    right: 6,
-    height: 40,
-    paddingHorizontal: 8,
+    right: 3,
+    top: 3,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   hint: { marginTop: 6, fontSize: 12, lineHeight: 18 },
   error: { marginTop: 6, fontSize: 12 },
-  eye: { width: 22, height: 16, alignItems: 'center', justifyContent: 'center' },
-  eyeOutline: { width: 20, height: 12, borderRadius: 8, borderWidth: 1.6 },
-  eyePupil: { position: 'absolute', width: 6, height: 6, borderRadius: 3 },
-  eyeSlash: { position: 'absolute', width: 22, height: 1.6, transform: [{ rotate: '-28deg' }] },
 });
