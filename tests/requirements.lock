@@ -13,6 +13,8 @@ certifi==2026.11.20
     #   -c requirements.lock
     #   httpcore
     #   httpx
+colorama==0.4.6
+    # via pytest
 h11==0.16.0
     # via
     #   -c requirements.lock
