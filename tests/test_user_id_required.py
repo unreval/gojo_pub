@@ -34,6 +34,7 @@ def test_every_user_id_is_required_and_has_no_default(database):
         'course_day_off': "INSERT INTO course_day_off (off_date) VALUES ('2026-01-01')",
         'proactive_promise': "INSERT INTO proactive_promise (trigger_kind, context) VALUES ('once', 'x')",
         'proactive_msg': "INSERT INTO proactive_msg (jp) VALUES ('x')",
+        'chat_messages': "INSERT INTO chat_messages (character_id, role) VALUES ('c', 'user')",
     }
     for table, statement in missing_user.items():
         conn = get_conn()

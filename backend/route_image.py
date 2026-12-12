@@ -210,6 +210,9 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     limited = rate_limit.reject(rate_limit.CHAT, user_id)
     if limited:
         return limited
+    import capabilities
+    if not capabilities.vision_enabled():
+        return JSONResponse({'error': '当前模型不支持看图'}, status_code=400)
     recall_query = user_text if user_text else ''
     try:
         system_blocks = build_system_blocks(user_id, character_id, recall_query)

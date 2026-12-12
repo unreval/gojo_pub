@@ -12,6 +12,13 @@ import auth
 router = APIRouter()
 
 
+@router.get('/app/config')
+def app_config(user: auth.User = Depends(auth.current_user)):
+    """前端用来决定看图按钮和语音。不含密钥、模型名或地址。"""
+    import capabilities
+    return capabilities.client_config()
+
+
 @router.get('/config/status')
 def config_status(user: auth.User = Depends(auth.require_admin)):
     import config as cfg

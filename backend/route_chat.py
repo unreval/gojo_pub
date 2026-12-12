@@ -584,7 +584,73 @@ def _finish_turn(ctx, result, msgs=None, tts_enabled=True):
         resp['pending_transaction'] = pending_tx
     if saved_promise:
         resp['saved_promise'] = saved_promise
+    _save_chat_bubbles(user_id, character_id, user_text, msgs)
     return resp
+
+
+def _save_chat_bubbles(user_id, character_id, user_text, msgs):
+    """一轮成功结束才写。用户一条，角色每个气泡一条。忙早退和报错不走到这里。"""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            '''INSERT INTO chat_messages (user_id, character_id, role, zh)
+               VALUES (%s, %s, 'user', %s)''',
+            (user_id, character_id, user_text),
+        )
+        for m in msgs:
+            cur.execute(
+                '''INSERT INTO chat_messages (user_id, character_id, role, jp, zh)
+                   VALUES (%s, %s, 'assistant', %s, %s)''',
+                (user_id, character_id, m.get('jp') or '', m.get('zh') or ''),
+            )
+        conn.commit()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+
+
+def _message_limit(limit: int) -> int:
+    if limit < 1:
+        return 50
+    return min(limit, 100)
+
+
+@router.get('/chat/messages')
+def list_chat_messages(character_id: str = '', after_id: int = 0, limit: int = 50,
+                       user: auth.User = Depends(auth.current_user)):
+    """只返回当前用户、并且是他自己角色的气泡。id 升序，便于 after_id 续拉。"""
+    if not get_owned_character(character_id, user.id):
+        return JSONResponse({'error': 'not found'}, status_code=404)
+    after = after_id if after_id > 0 else 0
+    page = _message_limit(limit)
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            '''SELECT id, role, jp, zh, created_at
+               FROM chat_messages
+               WHERE user_id = %s AND character_id = %s AND id > %s
+               ORDER BY id ASC
+               LIMIT %s''',
+            (user.id, character_id, after, page),
+        )
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+    finally:
+        conn.close()
+    return {'messages': [
+        {
+            'id': row[0],
+            'role': row[1],
+            'jp': row[2],
+            'zh': row[3],
+            'created_at': row[4].isoformat() if row[4] is not None else None,
+        }
+        for row in rows
+    ]}
 
 
 @router.post('/chat/text')

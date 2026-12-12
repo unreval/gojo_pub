@@ -43,7 +43,8 @@ ROWS = [
     ('POST', '/chat/text', 'body user_id，缺省 default', '登录', '请求线程取 user.id；get_owned_character'),
     ('POST', '/chat/stream', 'body user_id，缺省 default', '登录', 'SSE。请求线程取出 user.id 再交给工作线程，工作线程不读请求'),
     ('POST', '/chat/proactive', 'body user_id，缺省 default', '登录', 'get_owned_character'),
-    ('POST', '/chat/image', 'body user_id，缺省 default', '登录', 'get_owned_character；image_base64 或 images[] 单张或合计超过 6000000 字符返回 413'),
+    ('POST', '/chat/image', 'body user_id，缺省 default', '登录', 'get_owned_character；不能看图时在调用模型前返回 400；image_base64 或 images[] 单张或合计超过 6000000 字符返回 413'),
+    ('GET', '/chat/messages', 'query character_id', '登录', 'get_owned_character；只返回当前用户该角色的气泡，id 升序，limit 最大 100'),
     ('POST', '/tts/resynth', 'body 里的角色和文本', '登录', 'get_owned_character'),
     ('GET', '/rag/status', '无', '管理员', '只返回系统状态和计数，不返回记忆正文'),
     ('POST', '/rag/backfill', '无', '管理员', '只返回处理计数，不返回其他用户的正文'),
@@ -90,6 +91,7 @@ ROWS = [
     ('POST', '/proactive/read', 'body msg_ids', '登录', '只标记属于当前用户的消息'),
     ('POST', '/proactive/report_now', 'body user_id + character_id', '管理员', '只给管理员自己的角色生成'),
     ('GET', '/characters_all', '无', '登录', '只返回自己的角色'),
+    ('GET', '/app/config', 'Authorization 令牌', '登录', '只返回 vision 和 tts 两个布尔值，不返回密钥或地址'),
     ('GET', '/config/status', '无', '管理员', '只返回配没配和数据库通不通，不返回密钥和其他用户的数据'),
     ('GET', '/settings', '无', '管理员', '密钥打码，并返回 <KEY>_CONFIGURED'),
     ('PUT', '/settings', '无', '管理员', '打码值不覆盖；*_BASE_URL 空字符串恢复默认，非空必须是 https 且主机在白名单'),
@@ -154,6 +156,7 @@ AUDIT = '''
 | `proactive_scheduler` | `_speak` 先核对主人，账号停用则跳过，再读该用户该角色的短记忆和羁绊 |
 | `memory_jobs` | 行上有 `user_id` 和 `character_id`。没有去重键，见待决定 10 |
 | `push_notify` | `push_token` 按 `user_id`。发送前 `user_is_active`，停用则不推，令牌行保留。带 `character_id` 时先过删除护栏 |
+| `chat_messages` 拉历史 | `WHERE user_id AND character_id AND id > after_id`，先 `get_owned_character`。不进 prompt、召回或主动消息 |
 
 角色删除后的写入：`extract_and_save_memory`、`generate_char_diary`、`peek_user_diary`、`maybe_write_diary_on_event`、`process_turn`、`_speak` 都在 `@character_work` 里，连接带上 `gojo.source_characters`，墓碑触发器拦住晚到的 INSERT/UPDATE。另有一条测试：删除过程中私人记忆提取任务回来写 `long_memory`，删完后没有新行。
 

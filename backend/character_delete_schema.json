@@ -92,6 +92,15 @@
     "owner_id",
     "voice_id"
   ],
+  "chat_messages": [
+    "character_id",
+    "created_at",
+    "id",
+    "jp",
+    "role",
+    "user_id",
+    "zh"
+  ],
   "course_day_off": [
     "created_at",
     "id",

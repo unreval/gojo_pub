@@ -110,6 +110,9 @@ def test_user_b_cannot_touch_user_a(database):
     msg_id = _q(
         "INSERT INTO proactive_msg (character_id, user_id, kind, jp) VALUES (%s,%s,'report','甲的主动消息') RETURNING id",
         (cid, aid), fetch=True)[0][0]
+    bubble_id = _q(
+        "INSERT INTO chat_messages (user_id, character_id, role, jp, zh) VALUES (%s,%s,'assistant','甲のバブル','甲的气泡') RETURNING id",
+        (aid, cid), fetch=True)[0][0]
     _q('UPDATE characters SET avatar_url=%s WHERE id=%s', ('data:image/jpeg;base64,AAAA', cid))
 
     before = {
@@ -130,6 +133,7 @@ def test_user_b_cannot_touch_user_a(database):
         'period': _q('SELECT start_date FROM period_records WHERE id=%s', (period_id,), fetch=True),
         'avatar': _q('SELECT avatar_url FROM characters WHERE id=%s', (cid,), fetch=True),
         'msg': _q('SELECT is_read FROM proactive_msg WHERE id=%s', (msg_id,), fetch=True),
+        'bubble': _q('SELECT jp, zh FROM chat_messages WHERE id=%s', (bubble_id,), fetch=True),
         'character': _q('SELECT name, owner_id FROM characters WHERE id=%s', (cid,), fetch=True),
     }
 
@@ -183,6 +187,7 @@ def test_user_b_cannot_touch_user_a(database):
         client.delete(f'/tasks/{task_id}', headers=hb),
         client.delete(f'/period/record/{period_id}', headers=hb),
         client.post('/proactive/read', json={'msg_ids': [msg_id]}, headers=hb),
+        client.get('/chat/messages', params={'character_id': cid}, headers=hb),
     ]
     for response in denied:
         assert response.status_code == 404, (response.request.method, response.request.url.path, response.status_code, response.text)
@@ -214,6 +219,12 @@ def test_user_b_cannot_touch_user_a(database):
         'period': _q('SELECT start_date FROM period_records WHERE id=%s', (period_id,), fetch=True),
         'avatar': _q('SELECT avatar_url FROM characters WHERE id=%s', (cid,), fetch=True),
         'msg': _q('SELECT is_read FROM proactive_msg WHERE id=%s', (msg_id,), fetch=True),
+        'bubble': _q('SELECT jp, zh FROM chat_messages WHERE id=%s', (bubble_id,), fetch=True),
         'character': _q('SELECT name, owner_id FROM characters WHERE id=%s', (cid,), fetch=True),
     }
     assert after == before
+    own = client.get('/chat/messages', params={'character_id': other.json()['id']}, headers=hb)
+    assert own.status_code == 200 and '甲的气泡' not in own.text
+    mine = client.get('/chat/messages', params={'character_id': cid}, headers=ha)
+    assert mine.status_code == 200
+    assert any(item['zh'] == '甲的气泡' for item in mine.json()['messages'])

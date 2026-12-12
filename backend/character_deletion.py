@@ -12,7 +12,7 @@ from character_lifecycle import FENCE_KEY
 from db import get_conn
 
 DIRECT_TABLES = (
-    'character_memory', 'short_memory', 'long_memory', 'bond_memory',
+    'character_memory', 'short_memory', 'long_memory', 'bond_memory', 'chat_messages',
     'char_schedule', 'char_diary', 'diary_visit', 'proactive_promise',
     'proactive_msg', 'rel_state', 'rel_provenance_log', 'rel_declared_stance',
     'rel_boundary_hits', 'rel_repair_log', 'rel_interaction_stats',

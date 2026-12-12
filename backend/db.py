@@ -270,6 +270,18 @@ def init_db():
         cur.execute('''CREATE UNIQUE INDEX IF NOT EXISTS idx_sched_uniq
                    ON char_schedule (character_id, user_id, sched_date, start_time)''')
 
+        # 聊天记录按气泡存。拉历史用，不进 prompt / 召回 / 主动消息。
+        cur.execute('''CREATE TABLE IF NOT EXISTS chat_messages (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        character_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        jp TEXT,
+        zh TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now())''')
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_chat_messages_lookup
+                   ON chat_messages (user_id, character_id, id)''')
+
         # ── 老表自动加列(向后兼容)──
         cur.execute("ALTER TABLE short_memory ADD COLUMN IF NOT EXISTS character_id TEXT DEFAULT 'gojo'")
         cur.execute("ALTER TABLE long_memory ADD COLUMN IF NOT EXISTS character_id TEXT DEFAULT 'gojo'")

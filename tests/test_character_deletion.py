@@ -46,6 +46,7 @@ def seed_all():
             execute('INSERT INTO diary_visit (diary_id,character_id,user_id) VALUES (1,%s,%s)',(cid,uid))
             execute('INSERT INTO proactive_promise (character_id,user_id,trigger_kind,context) VALUES (%s,%s,\'once\',\'private\')',(cid,uid))
             execute('INSERT INTO proactive_msg (character_id,user_id,kind,jp) VALUES (%s,%s,\'test\',\'private\')',(cid,uid))
+            execute('INSERT INTO chat_messages (user_id,character_id,role,jp,zh) VALUES (%s,%s,\'assistant\',\'private\',\'private\')',(uid,cid))
             execute('INSERT INTO memory_jobs (user_id,character_id,user_text,assistant_text,last_error) VALUES (%s,%s,\'private\',\'reply\',\'error\')',(uid,cid))
             execute('INSERT INTO rel_state (user_id,character_id) VALUES (%s,%s)',(uid,cid))
             execute('INSERT INTO rel_provenance_log (user_id,character_id,state_field) VALUES (%s,%s,\'trust\')',(uid,cid))

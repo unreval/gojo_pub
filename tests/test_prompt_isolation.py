@@ -70,6 +70,7 @@ def _snapshot(user_id, character_id):
         ('SELECT * FROM accounts WHERE user_id=%s ORDER BY id', (user_id,)),
         ('SELECT * FROM period_records WHERE user_id=%s ORDER BY id', (user_id,)),
         ('SELECT * FROM character_memory WHERE character_id=%s ORDER BY id', (character_id,)),
+        ('SELECT id, role, jp, zh FROM chat_messages WHERE user_id=%s ORDER BY id', (user_id,)),
     ]
     return [_q(sql, params, fetch=True) for sql, params in queries]
 
@@ -86,6 +87,10 @@ def _seed(user_id, own_character, other_character, canary, today):
        (user_id, other_character, 'between', canary))
     _q('INSERT INTO short_memory (user_id, character_id, role, content) VALUES (%s,%s,%s,%s)',
        (user_id, other_character, 'user', canary))
+    _q('INSERT INTO chat_messages (user_id, character_id, role, jp, zh) VALUES (%s,%s,%s,%s,%s)',
+       (user_id, own_character, 'assistant', canary, canary))
+    _q('INSERT INTO chat_messages (user_id, character_id, role, jp, zh) VALUES (%s,%s,%s,%s,%s)',
+       (user_id, other_character, 'assistant', canary, canary))
     _q('INSERT INTO character_memory (character_id, content, keywords) VALUES (%s,%s,%s)',
        (own_character, canary, '你好'))
     _q('INSERT INTO accounts (user_id, name) VALUES (%s,%s)', (user_id, canary))
@@ -180,6 +185,9 @@ def test_prompts_do_not_cross_users(database, monkeypatch):
     monkeypatch.setattr(route_chat, 'tts_to_b64', lambda *a, **k: '')
     monkeypatch.setattr(route_image, 'anthropic_create', fake_anthropic)
     monkeypatch.setattr(route_image, '_get_claude_client', lambda: object())
+    import capabilities
+    # 测试环境没有 Anthropic key。看图这条路仍要跑，金丝雀才进得了图片 prompt。
+    monkeypatch.setattr(capabilities, 'vision_enabled', lambda: True)
     monkeypatch.setattr(route_image, '_get_main_model', lambda: 'test-model')
     monkeypatch.setattr(relationship_engine, 'process_turn', lambda **k: {
         'signals_extracted': 0, 'signals_applied': 0, 'applied': [], 'observer_error': None,
