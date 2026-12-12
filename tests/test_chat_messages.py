@@ -193,3 +193,58 @@ def test_history_is_owned_ordered_and_capped(database, monkeypatch):
         (uid, cid), fetch=True)]
     assert seen == expected
     assert len(seen) > 100
+
+
+def test_proactive_lands_in_the_owner_history_only(database, monkeypatch):
+    import auth
+    import route_chat
+    from proactive_msg import add_proactive_msg
+
+    client = _client()
+    token, uid = _user('pro_owner')
+    other_token, other = _user('pro_other')
+    headers = {'Authorization': 'Bearer ' + token}
+    created = client.post('/characters', json={'name': '甲', 'core_prompt': 'p'}, headers=headers)
+    cid = created.json()['id']
+
+    new_id, _ts = add_proactive_msg(cid, uid, 'report', 'おはよう', '早安')
+    assert new_id
+    page = client.get('/chat/messages', params={'character_id': cid}, headers=headers)
+    assert page.status_code == 200
+    body = page.json()['messages']
+    assert [(item['role'], item['jp'], item['zh']) for item in body] == [('assistant', 'おはよう', '早安')]
+    assert 'image_url' not in body[0]
+    denied = client.get('/chat/messages', params={'character_id': cid}, headers={
+        'Authorization': 'Bearer ' + other_token,
+    })
+    assert denied.status_code == 404
+    assert 'おはよう' not in denied.text
+
+    monkeypatch.setattr(
+        route_chat, '_create_json',
+        lambda *args, **kwargs: ('{"emotion":"平静","messages":[{"jp":"水を飲んで。","zh":"喝水。"}]}', None),
+    )
+    monkeypatch.setattr(route_chat, 'log_cache_usage', lambda *args, **kwargs: None)
+    monkeypatch.setattr(route_chat, 'tts_to_b64', lambda *args, **kwargs: '')
+    generated = client.post('/chat/proactive', json={
+        'character_id': cid, 'task_title': '喝水', 'mode': 'remind', 'user_id': 'someone-else',
+    }, headers=headers)
+    assert generated.status_code == 200, generated.text
+    rows = _q(
+        '''SELECT role, jp, zh FROM chat_messages
+           WHERE user_id=%s AND character_id=%s ORDER BY id''',
+        (uid, cid), fetch=True)
+    assert rows == [
+        ('assistant', 'おはよう', '早安'),
+        ('assistant', '水を飲んで。', '喝水。'),
+    ]
+    assert _q(
+        'SELECT kind, jp FROM proactive_msg WHERE user_id=%s ORDER BY id',
+        (uid,), fetch=True,
+    ) == [('report', 'おはよう'), ('remind', '水を飲んで。')]
+
+    auth.set_disabled('pro_owner', True)
+    assert add_proactive_msg(cid, uid, 'report', '停用期间', '停用期间') == (None, None)
+    assert add_proactive_msg(cid, other, 'report', '别人的话', '别人的话') == (None, None)
+    assert _count(uid) == 2
+    assert _count(other) == 0

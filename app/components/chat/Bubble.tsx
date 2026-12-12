@@ -5,11 +5,13 @@ import type { Message } from '../../types/message';
 
 type Props = {
   message: Message;
+  replaying?: boolean;
   onRetry: (message: Message) => void;
+  onReplay: (message: Message) => void;
   onLongPress: (message: Message) => void;
 };
 
-export function Bubble({ message, onRetry, onLongPress }: Props) {
+export function Bubble({ message, replaying, onRetry, onReplay, onLongPress }: Props) {
   const { colors, fonts, type } = useTheme();
   const mine = message.role === 'user';
   return (
@@ -46,6 +48,11 @@ export function Bubble({ message, onRetry, onLongPress }: Props) {
           <Text style={{ color: colors.sub, fontSize: type.caption, marginTop: 6, lineHeight: 20 }}>{message.subtitle}</Text>
         ) : null}
       </Pressable>
+      {!mine && message.text ? (
+        <Pressable onPress={() => onReplay(message)} disabled={replaying} accessibilityRole="button" accessibilityLabel="重播">
+          <Text style={{ color: colors.sub, fontSize: type.caption, marginTop: 4 }}>{replaying ? '合成中' : '重播'}</Text>
+        </Pressable>
+      ) : null}
       {message.failed ? (
         <Pressable onPress={() => onRetry(message)} accessibilityRole="button">
           <Text style={{ color: colors.danger, fontSize: type.caption, marginTop: 4 }}>发送失败</Text>

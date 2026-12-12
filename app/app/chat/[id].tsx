@@ -64,6 +64,8 @@ export default function ChatRoom() {
         accounts={chat.accounts}
         userId={chat.scope.user}
         onRetry={chat.retry}
+        onReplay={(message) => { void chat.replay(message); }}
+        resynthingId={chat.resynthingId}
         onLongPress={chat.onLongPress}
         onStatus={chat.setMessageStatus}
         onSaved={chat.refreshAccounts}

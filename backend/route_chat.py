@@ -947,5 +947,13 @@ def chat_proactive(data: dict, user: auth.User = Depends(auth.current_user)):
 
     _attach_audio(msgs, emotion, char.get('voice_id'))
 
+    import proactive_msg
+    kind = 'remind' if mode == 'remind' else 'overdue'
+    for item in msgs:
+        proactive_msg.add_proactive_msg(
+            character_id, user_id, kind,
+            item.get('jp') or '', item.get('zh') or '', emotion, item.get('audio_b64') or '',
+        )
+
     print(f'[proactive] {character_id} mode={mode} task={clip(task_title)}')
     return JSONResponse({'emotion': emotion, 'messages': msgs})

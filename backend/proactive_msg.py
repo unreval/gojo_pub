@@ -37,27 +37,76 @@ def init_proactive_table():
         conn.close()
 
 
+def _tombstoned(character_id) -> bool:
+    """角色已删时仍要执行 INSERT，让删除围栏拒绝，而不是悄悄当成成功。"""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass('public.character_tombstones')")
+        if cur.fetchone()[0] is None:
+            cur.close()
+            return False
+        cur.execute('SELECT 1 FROM character_tombstones WHERE character_id=%s', (character_id,))
+        found = cur.fetchone() is not None
+        cur.close()
+        return found
+    except Exception:
+        conn.rollback()
+        return False
+    finally:
+        conn.close()
+
+
+def _skip_proactive_write(character_id, user_id) -> bool:
+    """写之前核对角色主人就是这个用户，并且账号没被停用。"""
+    import auth
+    from ownership import owner_matches
+    if _tombstoned(character_id):
+        return False
+    if auth.user_is_active(user_id) and owner_matches(character_id, user_id):
+        return False
+    print(f'[proactive] 跳过：角色 {character_id} 的主人与用户不符，或账号已停用')
+    return True
+
+
 def add_proactive_msg(character_id, user_id, kind, jp, zh='', emotion='平静', audio_b64='', created_at=None):
+    """proactive_msg 和 chat_messages 同一事务。聊天增量同步读的是后者。"""
+    if _skip_proactive_write(character_id, user_id):
+        return None, None
     conn = get_conn()
     try:
         cur = conn.cursor()
         if created_at is not None:
             cur.execute(
-            '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
-            (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at)
-        )
+                '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
+                (character_id, user_id, kind, jp, zh, emotion, audio_b64, created_at),
+            )
         else:
             cur.execute(
-            '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64)
-               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
-            (character_id, user_id, kind, jp, zh, emotion, audio_b64)
-        )
+                '''INSERT INTO proactive_msg (character_id, user_id, kind, jp, zh, emotion, audio_b64)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id, created_at''',
+                (character_id, user_id, kind, jp, zh, emotion, audio_b64),
+            )
         new_id, ts = cur.fetchone()
+        if created_at is not None:
+            cur.execute(
+                '''INSERT INTO chat_messages (user_id, character_id, role, jp, zh, created_at)
+                   VALUES (%s, %s, 'assistant', %s, %s, %s)''',
+                (user_id, character_id, jp, zh or '', created_at),
+            )
+        else:
+            cur.execute(
+                '''INSERT INTO chat_messages (user_id, character_id, role, jp, zh)
+                   VALUES (%s, %s, 'assistant', %s, %s)''',
+                (user_id, character_id, jp, zh or ''),
+            )
         conn.commit()
         cur.close()
-        conn.close()
         return new_id, ts
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

@@ -13,8 +13,9 @@ import { pickCameraPhoto, pickLibraryPhoto } from '../../services/chatImages';
 import { applyChatEvent, busyLine, emptyTurn, feedSse, type TurnState } from '../../services/chatStream';
 import {
   Scope, audioDirectory, captureWriteScope, ensureAudioDirectory, guardedWrite, imageDirectory,
-  isBlocked, messageKey, migrateLegacy, scopeKey, setUnread, subscribeDeletion, writeAudioFile, writeMessages,
+  isBlocked, messageKey, migrateLegacy, proactiveKey, scopeKey, setUnread, subscribeDeletion, writeAudioFile, writeMessages,
 } from '../../services/characterStorage';
+import { dueProactive, type RemindFlags } from '../../services/proactiveTasks';
 import { activeUserId, nowTime, SERVER_URL } from '../../constants/theme';
 import { linkSignal, sessionEpoch, subscribeSessionEnd } from '../../services/session';
 import type { Account } from '../PendingTransactionCard';
@@ -70,6 +71,7 @@ export function useChatStream(chatId: string, textPath: string) {
   const [plusOpen, setPlusOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [resynthingId, setResynthingId] = useState<string | null>(null);
 
   const messagesRef = useRef<Message[]>([]);
   const focusedRef = useRef(true);
@@ -78,6 +80,7 @@ export function useChatStream(chatId: string, textPath: string) {
   const playAudio = useRef<(string | undefined)[]>([]);
   const pumping = useRef(false);
   const lastSent = useRef({ text: '', at: 0 });
+  const checkingProactive = useRef(false);
 
   const sameEpoch = () => sessionEpoch() === epochAtMount.current;
 
@@ -377,6 +380,71 @@ export function useChatStream(chatId: string, textPath: string) {
     await sendImage(picked, caption);
   }, [input, scope, sendImage, vision]);
 
+  const syncHistory = useCallback(async (signal: AbortSignal, stopped: () => boolean) => {
+    if (stopped() || !alive()) return;
+    const saved = await AsyncStorage.getItem(messageKey(scope));
+    let local: Message[] = [];
+    if (saved) {
+      try { local = (JSON.parse(saved) as Message[]).map(sanitize); } catch { local = []; }
+    }
+    if (stopped() || !alive()) return;
+    const rows = await pullUntilEmpty(lastServerId(local), async (afterId) => {
+      if (stopped() || !alive()) return [];
+      const page = await api.get(`${scope.server}/chat/messages`, {
+        params: { character_id: chatId, after_id: afterId, limit: 100 },
+        signal,
+      });
+      return (page.data?.messages || []) as ServerBubble[];
+    }, () => stopped() || !alive());
+    if (stopped() || !alive()) return;
+    const merged = mergeHistory(local, rows);
+    for (const item of merged.messages) {
+      if (!item.imageUrl || item.imageUri) continue;
+      try {
+        const absolute = item.imageUrl.startsWith('http') ? item.imageUrl : `${scope.server}${item.imageUrl}`;
+        const file = await apiFetch(absolute, { signal });
+        if (!file.ok || !sameEpoch()) continue;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = '';
+        bytes.forEach((value) => { binary += String.fromCharCode(value); });
+        const b64 = globalThis.btoa(binary);
+        const dir = imageDirectory(scope);
+        await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+        const uri = `${dir}${item.serverId}.img`;
+        await FileSystem.writeAsStringAsync(uri, b64, { encoding: FileSystem.EncodingType.Base64 });
+        item.imageUri = uri;
+      } catch { /* 图片下次进来再下 */ }
+    }
+    if (stopped() || !sameEpoch()) return;
+    setMessages(merged.messages);
+    remember(merged.messages);
+    if (merged.unread > 0 && !focusedRef.current) await setUnread(scope, merged.unread, true);
+  }, [alive, chatId, remember, scope]);
+
+  const replay = useCallback(async (message: Message) => {
+    if (!alive() || message.role === 'user' || !message.text || resynthingId) return;
+    const existing = `${audioDirectory(scope)}${encodeURIComponent(message.id)}.mp3`;
+    const info = await FileSystem.getInfoAsync(existing);
+    if (!alive()) return;
+    if (info.exists) { await playOne(existing); return; }
+    setResynthingId(message.id);
+    try {
+      const response = await api.post(`${scope.server}/tts/resynth`, {
+        text: message.text, character_id: chatId,
+      });
+      if (!alive()) return;
+      const b64 = response.data?.audio_b64 as string | undefined;
+      if (!b64) { Alert.alert('语音合成失败', '稍后再试'); return; }
+      const uri = await writeAudioFile(scope, message.id, b64);
+      if (uri && alive()) await playOne(uri);
+    } catch (error) {
+      const code = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      Alert.alert('语音合成失败', code === 'tts_failed' ? '语音服务忙，过几秒再点一次' : '稍后再试');
+    } finally {
+      if (sameEpoch()) setResynthingId(null);
+    }
+  }, [alive, chatId, playOne, resynthingId, scope]);
+
   useEffect(() => {
     const controller = new AbortController();
     const signal = linkSignal(controller.signal);
@@ -398,43 +466,7 @@ export function useChatStream(chatId: string, textPath: string) {
           const config = await api.get(`${scope.server}/app/config`, { signal });
           if (typeof config.data?.vision === 'boolean' && sameEpoch()) setVision(config.data.vision);
         } catch { /* 读不到就先不置灰 */ }
-        const saved = await AsyncStorage.getItem(messageKey(scope));
-        let local: Message[] = [];
-        if (saved) {
-          try { local = (JSON.parse(saved) as Message[]).map(sanitize); } catch { local = []; }
-        }
-        if (cancel || !alive()) return;
-        const rows = await pullUntilEmpty(lastServerId(local), async (afterId) => {
-          if (cancel || !alive()) return [];
-          const page = await api.get(`${scope.server}/chat/messages`, {
-            params: { character_id: chatId, after_id: afterId, limit: 100 },
-            signal,
-          });
-          return (page.data?.messages || []) as ServerBubble[];
-        }, () => cancel || !alive());
-        if (cancel || !alive()) return;
-        const merged = mergeHistory(local, rows);
-        for (const item of merged.messages) {
-          if (!item.imageUrl || item.imageUri) continue;
-          try {
-            const absolute = item.imageUrl.startsWith('http') ? item.imageUrl : `${scope.server}${item.imageUrl}`;
-            const file = await apiFetch(absolute, { signal });
-            if (!file.ok || !sameEpoch()) continue;
-            const bytes = new Uint8Array(await file.arrayBuffer());
-            let binary = '';
-            bytes.forEach((value) => { binary += String.fromCharCode(value); });
-            const b64 = globalThis.btoa(binary);
-            const dir = imageDirectory(scope);
-            await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-            const uri = `${dir}${item.serverId}.img`;
-            await FileSystem.writeAsStringAsync(uri, b64, { encoding: FileSystem.EncodingType.Base64 });
-            item.imageUri = uri;
-          } catch { /* 图片下次进来再下 */ }
-        }
-        if (!sameEpoch()) return;
-        setMessages(merged.messages);
-        remember(merged.messages);
-        if (merged.unread > 0 && !focusedRef.current) await setUnread(scope, merged.unread, true);
+        await syncHistory(signal, () => cancel);
         await ensureAudioDirectory(scope).catch(() => {});
         try {
           const files = await FileSystem.readDirectoryAsync(audioDirectory(scope));
@@ -447,7 +479,47 @@ export function useChatStream(chatId: string, textPath: string) {
       }
     })();
     return () => { cancel = true; controller.abort(); };
-  }, [alive, chatId, remember, refreshAccounts, scope]);
+  }, [alive, chatId, refreshAccounts, scope, syncHistory]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancel = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (cancel || !alive() || checkingProactive.current) return;
+        checkingProactive.current = true;
+        try {
+          const response = await api.get(`${scope.server}/tasks?user_id=${scope.user}`);
+          if (cancel || !alive()) return;
+          const tasks = (response.data?.tasks || []) as Parameters<typeof dueProactive>[0][];
+          const raw = await AsyncStorage.getItem(proactiveKey(scope));
+          const state: Record<string, RemindFlags> = raw ? JSON.parse(raw) : {};
+          for (const task of tasks) {
+            if (cancel || !alive()) return;
+            const hit = dueProactive(task, state, new Date());
+            if (!hit) continue;
+            const prev = state[hit.stateKey] || {};
+            state[hit.stateKey] = hit.mode === 'remind'
+              ? { ...prev, reminded: true }
+              : { ...prev, askedOverdue: true };
+            await guardedWrite(scope, () => AsyncStorage.setItem(proactiveKey(scope), JSON.stringify(state)));
+            if (cancel || !alive()) return;
+            await api.post(`${scope.server}/chat/proactive`, {
+              user_id: scope.user, character_id: chatId, task_title: task.title, mode: hit.mode,
+            });
+            if (cancel || !alive()) return;
+            await syncHistory(linkSignal(), () => cancel || !alive());
+            break;
+          }
+        } catch (error) {
+          console.warn('proactive check', error);
+        } finally {
+          checkingProactive.current = false;
+        }
+      })();
+    }, 600);
+    return () => { cancel = true; clearTimeout(timer); };
+  }, [alive, chatId, ready, scope, syncHistory]);
 
   const clearHistory = useCallback(() => {
     Alert.alert('清空记录', '只清空这个会话的记录，确认？', [
@@ -473,7 +545,7 @@ export function useChatStream(chatId: string, textPath: string) {
   return {
     scope, character, accounts, messages, input, setInput, ready, sending, vision, autoplay, setAutoplay,
     plusOpen, setPlusOpen, settingsOpen, setSettingsOpen, deleting, setDeleting,
-    sendText, retry, choosePhoto, clearHistory, onLongPress, refreshAccounts,
+    sendText, retry, replay, resynthingId, choosePhoto, clearHistory, onLongPress, refreshAccounts,
     setMessageStatus: (id: string, status: Message['pendingStatus']) => {
       replaceMessages((prev) => prev.map((item) => item.id === id ? { ...item, pendingStatus: status } : item));
     },
