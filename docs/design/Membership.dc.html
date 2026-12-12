@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>会员与充值</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; gap: 4px; padding: 14px 12px 6px 6px">
+    <a href="Settings2.dc.html" aria-label="返回设置" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">会员与充值</h1>
+  </header>
+  <main style="position: relative; display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 0">
+    <section aria-label="余额" style="border-radius: 20px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 24px rgba(40,60,90,0.08); display: flex; flex-direction: column; gap: 10px; padding: 18px">
+      <span style="font-size: 12px; color: #4A5868">剩余额度 · [会员档位] · [到期日] 到期</span>
+      <div style="display: flex; align-items: baseline; gap: 6px"><b style="font-size: 32px; font-weight: 500">[剩余 token]</b><span style="font-size: 13px; color: #4A5868">tokens</span></div>
+      <div aria-hidden="true" style="height: 6px; border-radius: 3px; background: rgba(36,48,61,0.08)"><div style="width: 62%; height: 6px; border-radius: 3px; background: #3E6E9C"></div></div>
+      <span style="font-size: 12px; color: #4A5868">本月已用 [已用 token] · 约还能聊 [N] 轮</span>
+    </section>
+    <section aria-label="充值方案" style="display: flex; flex-direction: column; gap: 10px">
+      <span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">选一个</span>
+      <button style="position: relative; text-align: left; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; border: 2px solid #3E6E9C; background: rgba(255,255,255,0.8); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: #24303D"><span style="position: absolute; top: -9px; right: 14px; font-size: 11px; color: #FFFFFF; background: #3E6E9C; padding: 2px 8px; border-radius: 8px">常用</span>
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 15.5px; font-weight: 500">月度会员</b><span style="font-size: 12px; color: #4A5868">每月 [N] tokens，按月续费</span></span>
+        <b style="font-size: 16px; font-weight: 500">[价格]</b></button>
+      <button style="position: relative; text-align: left; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: #24303D">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><b style="font-size: 15.5px; font-weight: 500">加量包</b><span style="font-size: 12px; color: #4A5868">一次性 [N] tokens，不过期</span></span>
+        <b style="font-size: 16px; font-weight: 500">[价格]</b></button>
+    </section>
+    <section aria-label="用量明细" style="display: flex; flex-direction: column; gap: 6px">
+      <span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">今天用在哪了</span>
+      <div style="border-radius: 20px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 24px rgba(40,60,90,0.08); display: flex; flex-direction: column">
+        <div style="display: flex; justify-content: space-between; padding: 11px 16px; border-bottom: 1px solid rgba(36,48,61,0.07); font-size: 13.5px"><span>文字聊天</span><span style="color: #4A5868">[token]</span></div><div style="display: flex; justify-content: space-between; padding: 11px 16px; border-bottom: 1px solid rgba(36,48,61,0.07); font-size: 13.5px"><span>发图片给他</span><span style="color: #4A5868">[token]</span></div><div style="display: flex; justify-content: space-between; padding: 11px 16px; border-bottom: 1px solid rgba(36,48,61,0.07); font-size: 13.5px"><span>语音（按字数折算）</span><span style="color: #4A5868">[token]</span></div><div style="display: flex; justify-content: space-between; padding: 11px 16px; font-size: 13.5px"><span>他的一天（日程生成）</span><span style="color: #4A5868">[token]</span></div>
+      </div>
+    </section>
+    <button style="height: 50px; border: 0; border-radius: 25px; background: #24303D; color: #FFFFFF; font-size: 15px; font-weight: 500">去支付 [价格]</button>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

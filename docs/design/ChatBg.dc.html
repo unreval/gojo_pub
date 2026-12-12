@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聊天背景</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; gap: 4px; padding: 14px 12px 6px 6px">
+    <a href="Settings2.dc.html" aria-label="返回设置" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <h1 style="margin: 0; flex: 1; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">聊天背景</h1>
+    <button style="height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: #24303D; color: #FFFFFF; font-size: 13.5px">保存</button>
+  </header>
+  <main style="position: relative; display: flex; flex-direction: column; gap: 16px; padding: 6px 16px 0">
+    <div style="align-self: center; position: relative; width: 168px; height: 280px; border-radius: 26px; border: 5px solid rgba(255,255,255,0.95); box-shadow: 0 10px 30px rgba(40,60,90,0.18); overflow: hidden; background: #DCE3EA">
+      <div data-picture-slot style="position: absolute; inset: 0; background: #DCE3EA; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">预览：拖图进来</div>
+      <div style="position: absolute; left: 10px; top: 60px; width: 96px; height: 34px; border-radius: 12px 12px 12px 4px; background: rgba(255,255,255,0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.9)"></div>
+      <div style="position: absolute; right: 10px; top: 104px; width: 70px; height: 26px; border-radius: 12px 12px 4px 12px; background: rgba(62,110,156,0.85)"></div>
+      <div style="position: absolute; left: 10px; top: 140px; width: 110px; height: 44px; border-radius: 12px 12px 12px 4px; background: rgba(255,255,255,0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.9)"></div>
+      <div style="position: absolute; left: 8px; right: 8px; bottom: 8px; height: 28px; border-radius: 14px; background: rgba(255,255,255,0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px)"></div>
+    </div>
+    <div role="radiogroup" aria-label="背景来源" style="display: flex; gap: 10px">
+      <button role="radio" aria-checked="false" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font-size: 12px; color: #4A5868">
+          <span style="width: 100%; height: 74px; box-sizing: border-box; border-radius: 14px; border: 1px solid rgba(255,255,255,0.95); overflow: hidden; display: flex; align-items: center; justify-content: center"><span style="width: 100%; height: 100%; background: #E6EAEE; display: flex; align-items: center; justify-content: center"><span style="width: 34px; height: 34px; border-radius: 50%; background: #C6D6E4"></span></span></span>默认</button>
+      <button role="radio" aria-checked="true" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font-size: 12px; color: #24303D">
+          <span style="width: 100%; height: 74px; box-sizing: border-box; border-radius: 14px; border: 2px solid #3E6E9C; overflow: hidden; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3E6E9C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg></span>从相册选</button>
+      <button role="radio" aria-checked="false" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font-size: 12px; color: #4A5868">
+          <span style="width: 100%; height: 74px; box-sizing: border-box; border-radius: 14px; border: 1px solid rgba(255,255,255,0.95); overflow: hidden; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg></span>角色立绘</button>
+    </div>
+    <section aria-label="调整" style="border-radius: 20px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 24px rgba(40,60,90,0.08); display: flex; flex-direction: column; gap: 14px; padding: 16px">
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13.5px">
+        <span style="display: flex; justify-content: space-between"><span>模糊</span><span style="font-size: 12px; color: #4A5868">清晰 — 朦胧</span></span>
+        <input type="range" min="0" max="100" value="35" style="width: 100%; accent-color: #3E6E9C"></label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13.5px">
+        <span style="display: flex; justify-content: space-between"><span>变暗</span><span style="font-size: 12px; color: #4A5868">原图 — 更暗</span></span>
+        <input type="range" min="0" max="100" value="20" style="width: 100%; accent-color: #3E6E9C"></label>
+    </section>
+    <div role="radiogroup" aria-label="用在哪" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px; border-radius: 16px; background: rgba(255,255,255,0.4); border: 1px solid rgba(255,255,255,0.85)">
+      <button role="radio" aria-checked="true" style="height: 40px; border: 0; border-radius: 12px; background: rgba(255,255,255,0.95); font-size: 13.5px; font-weight: 500; color: #24303D">只用于 五条 悟</button>
+      <button role="radio" aria-checked="false" style="height: 40px; border: 0; border-radius: 12px; background: transparent; font-size: 13.5px; color: #4A5868">所有角色</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

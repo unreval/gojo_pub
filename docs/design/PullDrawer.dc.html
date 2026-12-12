@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>下拉小工具抽屉</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #E4E8EC; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: 40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.7"></div>
+    <div style="position: absolute; top: 300px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <main style="position: relative; display: flex; flex-direction: column; gap: 22px; padding: 30px 22px 0">
+    <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 22px; font-weight: 700">小工具</h1>
+
+    <section aria-label="最近使用" style="display: flex; flex-direction: column; gap: 12px">
+      <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">最近使用</span>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px">
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 6px 16px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #3E6E9C">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>
+          </span>记忆</a>
+        <a href="#" style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 6px 16px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #8A6416">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></svg>
+          </span>便利贴
+          <span style="position: absolute; top: -3px; right: 12px; width: 10px; height: 10px; border-radius: 50%; background: #D9483B; border: 2px solid #FFFFFF"></span></a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 6px 16px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #3F7550">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16M15 14h2"/></svg>
+          </span>记账</a>
+      </div>
+    </section>
+
+    <section aria-label="全部小工具" style="display: flex; flex-direction: column; gap: 12px">
+      <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">全部</span>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 8px">
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #3E6E9C">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>
+          </span>记忆</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #8A6416">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></svg>
+          </span>便利贴</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #3F7550">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16M15 14h2"/></svg>
+          </span>记账</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #4A5868">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/></svg>
+          </span>日记</a>
+        <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px">
+          <span style="width: 58px; height: 58px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #4A5868">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+          </span>设置</a>
+      </div>
+    </section>
+  </main>
+
+  <div style="position: absolute; left: 14px; right: 14px; bottom: -60px; height: 230px; border-radius: 30px; background: rgba(250,251,252,0.8); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.95); box-shadow: 0 -10px 30px rgba(40,60,90,0.12); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 12px">
+    <span style="width: 36px; height: 4px; border-radius: 2px; background: rgba(36,48,61,0.25)"></span>
+    <span style="font-size: 11px; color: #4A5868">上滑回到首页</span>
+    <div style="align-self: stretch; margin: 6px 22px 0; display: flex; gap: 14px; align-items: center; opacity: 0.85">
+      <div style="width: 52px; height: 60px; border-radius: 10px; background: rgba(198,214,228,0.6); flex-shrink: 0"></div>
+      <div style="display: flex; flex-direction: column; gap: 3px">
+        <span style="font-family: 'Noto Serif SC', serif; font-size: 18px; font-weight: 700">你好呀</span>
+        <span style="font-family: 'Klee One', serif; font-size: 12px; color: #4A5868">悟正在出任务 · 17:30 回</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

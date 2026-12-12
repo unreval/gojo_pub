@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聊天 · 加号功能面板</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+button{font:inherit;cursor:pointer}
+input::placeholder{color:#6A7684}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: 80px; left: -100px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 380px; right: -110px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <div data-picture-slot style="position: absolute; inset: 0; background: transparent; display: flex; align-items: center; justify-content: center; padding-bottom: 160px; font-size: 12px; color: #6A7684">拖一张图进来当聊天背景</div>
+
+  <header style="position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px">
+    <button aria-label="返回" style="width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 4px 14px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #24303D">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <a href="GlassDay.dc.html" aria-label="看悟的一天" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 5px; border-radius: 26px; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); box-shadow: 0 4px 14px rgba(40,60,90,0.1)">
+      <span style="position: relative; flex-shrink: 0">
+        <span data-picture-slot style="width: 40px; height: 40px; border-radius: 50%; background: rgba(198,214,228,0.9); display: flex; align-items: center; justify-content: center; font-size: 10px; color: #4A5868">头像</span>
+        <span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #D9483B; border: 2px solid #FFFFFF"></span>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+        <span style="font-family: 'Noto Serif SC', serif; font-size: 16px; font-weight: 700; line-height: 1.3">五条 悟</span>
+        <span style="font-family: 'Klee One', serif; font-size: 12px; color: #4A5868; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">任务中，约 17:30 回来</span>
+      </span>
+    </a>
+    <a href="ChatSettings.dc.html" aria-label="聊天设置" style="width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 4px 14px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #24303D">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg>
+    </a>
+  </header>
+
+  <main style="position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 16px; overflow: hidden">
+    <div style="align-self: flex-start; max-width: 80%; border-radius: 20px 20px 20px 6px; padding: 12px 15px; background: rgba(255,255,255,0.55); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.9); display: flex; flex-direction: column; gap: 6px">
+      <p lang="ja" style="margin: 0; font-family: 'Klee One', serif; font-size: 16px; line-height: 1.65; font-weight: 600">その代わり、終わったらちゃんと寝ること。約束ね</p>
+      <p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #4A5868">不过弄完就乖乖去睡，说好了</p>
+    </div>
+    <div style="align-self: flex-end; max-width: 72%; border-radius: 20px 20px 6px 20px; padding: 10px 15px; background: rgba(62,110,156,0.85); color: #FFFFFF; font-size: 15px; line-height: 1.55">好，拍给你看看我在背什么</div>
+  </main>
+
+  <div style="position: relative; display: flex; align-items: center; gap: 2px; padding: 8px 8px; background: rgba(255,255,255,0.5); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-top: 1px solid rgba(255,255,255,0.9)">
+    <button aria-label="切换到按住说话" style="width: 44px; height: 44px; border: 0; background: transparent; color: #4A5868; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9.5a3.5 3.5 0 0 1 0 5M12 7.5a6.5 6.5 0 0 1 0 9"/></svg>
+    </button>
+    <label style="flex: 1; display: flex">
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden">输入消息</span>
+      <input placeholder="写给悟…" style="flex: 1; height: 40px; border: 1px solid rgba(255,255,255,0.95); border-radius: 12px; background: rgba(255,255,255,0.75); padding: 0 12px; font-family: 'Klee One', serif; font-size: 15px; color: #24303D; outline: none; min-width: 0">
+    </label>
+    <button aria-label="表情包" style="width: 44px; height: 44px; border: 0; background: transparent; color: #4A5868; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><circle cx="9" cy="10" r=".8" fill="currentColor"/><circle cx="15" cy="10" r=".8" fill="currentColor"/></svg>
+    </button>
+    <button aria-label="收起功能面板" style="width: 44px; height: 44px; border: 0; background: transparent; color: #3E6E9C; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9l6 6M15 9l-6 6"/></svg>
+    </button>
+  </div>
+
+  <section aria-label="更多功能" style="position: relative; height: 270px; box-sizing: border-box; padding: 22px 20px 28px; background: rgba(246,247,249,0.75); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); display: flex; flex-direction: column; justify-content: space-between">
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 8px">
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>
+        </span>照片</button>
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </span>拍摄</button>
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10l5-3v10l-5-3"/></svg>
+        </span>视频通话</button>
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>
+        </span>语音通话</button>
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/></svg>
+        </span>他的一天</button>
+      <button style="border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; color: #4A5868; padding: 0">
+        <span style="width: 58px; height: 58px; border-radius: 16px; background: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,1); box-shadow: 0 4px 12px rgba(40,60,90,0.07); display: flex; align-items: center; justify-content: center; color: #24303D">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>
+        </span>他记得的</button>
+    </div>
+    <div aria-hidden="true" style="display: flex; justify-content: center; gap: 6px">
+      <span style="width: 6px; height: 6px; border-radius: 50%; background: #24303D"></span>
+      <span style="width: 6px; height: 6px; border-radius: 50%; background: rgba(36,48,61,0.2)"></span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聊天 · 表情包面板</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+button{font:inherit;cursor:pointer}
+input::placeholder{color:#6A7684}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: 80px; left: -100px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 380px; right: -110px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <header style="position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px">
+    <button aria-label="返回" style="width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 4px 14px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #24303D">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <a href="GlassDay.dc.html" aria-label="看悟的一天" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 5px; border-radius: 26px; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); box-shadow: 0 4px 14px rgba(40,60,90,0.1)">
+      <span style="position: relative; flex-shrink: 0">
+        <span data-picture-slot style="width: 40px; height: 40px; border-radius: 50%; background: rgba(198,214,228,0.9); display: flex; align-items: center; justify-content: center; font-size: 10px; color: #4A5868">头像</span>
+        <span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #D9483B; border: 2px solid #FFFFFF"></span>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+        <span style="font-family: 'Noto Serif SC', serif; font-size: 16px; font-weight: 700; line-height: 1.3">五条 悟</span>
+        <span style="font-family: 'Klee One', serif; font-size: 12px; color: #4A5868; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">任务中，约 17:30 回来</span>
+      </span>
+    </a>
+    <a href="ChatSettings.dc.html" aria-label="聊天设置" style="width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 4px 14px rgba(40,60,90,0.1); display: flex; align-items: center; justify-content: center; color: #24303D">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg>
+    </a>
+  </header>
+
+  <main style="position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 16px; overflow: hidden">
+    <div style="align-self: flex-start; max-width: 80%; border-radius: 20px 20px 20px 6px; padding: 12px 15px; background: rgba(255,255,255,0.55); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.9); display: flex; flex-direction: column; gap: 6px">
+      <p lang="ja" style="margin: 0; font-family: 'Klee One', serif; font-size: 16px; line-height: 1.65; font-weight: 600">その代わり、終わったらちゃんと寝ること。約束ね</p>
+      <p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #4A5868">不过弄完就乖乖去睡，说好了</p>
+    </div>
+    <div style="align-self: flex-end; max-width: 72%; border-radius: 20px 20px 6px 20px; padding: 10px 15px; background: rgba(62,110,156,0.85); color: #FFFFFF; font-size: 15px; line-height: 1.55">好，拍给你看看我在背什么</div>
+  </main>
+
+  <div style="position: relative; display: flex; align-items: center; gap: 2px; padding: 8px 8px; background: rgba(255,255,255,0.5); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-top: 1px solid rgba(255,255,255,0.9)">
+    <button aria-label="切换到按住说话" style="width: 44px; height: 44px; border: 0; background: transparent; color: #4A5868; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9.5a3.5 3.5 0 0 1 0 5M12 7.5a6.5 6.5 0 0 1 0 9"/></svg>
+    </button>
+    <label style="flex: 1; display: flex">
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden">输入消息</span>
+      <input placeholder="写给悟…" style="flex: 1; height: 40px; border: 1px solid rgba(255,255,255,0.95); border-radius: 12px; background: rgba(255,255,255,0.75); padding: 0 12px; font-family: 'Klee One', serif; font-size: 15px; color: #24303D; outline: none; min-width: 0">
+    </label>
+    <button aria-label="收起表情包" style="width: 44px; height: 44px; border: 0; background: transparent; color: #3E6E9C; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><circle cx="9" cy="10" r=".8" fill="currentColor"/><circle cx="15" cy="10" r=".8" fill="currentColor"/></svg>
+    </button>
+    <button aria-label="更多功能" style="width: 44px; height: 44px; border: 0; background: transparent; color: #4A5868; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 8v8M8 12h8"/></svg>
+    </button>
+  </div>
+
+  <section aria-label="表情包" style="position: relative; height: 270px; box-sizing: border-box; padding: 16px 18px 20px; background: rgba(246,247,249,0.75); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); display: flex; flex-direction: column; gap: 12px">
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 1">
+      <div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div><div data-picture-slot style="width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">表情</div>
+    </div>
+    <div style="display: flex; gap: 4px; align-items: center">
+      <button style="height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: rgba(255,255,255,0.95); font-size: 12.5px; color: #24303D; font-weight: 500">最近</button><button style="height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; font-size: 12.5px; color: #4A5868; font-weight: 400">我的收藏</button><button style="height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; font-size: 12.5px; color: #4A5868; font-weight: 400">他发过的</button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

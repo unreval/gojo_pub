@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>手帐毛玻璃 · 他的一天</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D}a:hover{color:#3E6E9C}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 740px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: 40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -110px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+    <div style="position: absolute; bottom: -60px; right: -40px; width: 300px; height: 260px; border-radius: 50%; background: #EFE9DA; filter: blur(60px); opacity: 0.65"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; gap: 6px; padding: 14px 12px 12px 6px; background: rgba(255,255,255,0.4); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-bottom: 1px solid rgba(255,255,255,0.8)">
+    <button aria-label="返回" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; color: #24303D">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+      <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">悟的一天</h1>
+      <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">12月10日 木曜日 · 现在 15:32</span>
+    </div>
+    <button aria-label="刷新日程" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; color: #4A5868">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>
+    </button>
+  </header>
+
+  <main style="position: relative; display: flex; flex-direction: column; gap: 12px; padding: 16px 16px">
+
+    <article style="border-radius: 20px; padding: 16px 18px; background: rgba(255,255,255,0.62); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1.5px solid rgba(255,255,255,0.95); box-shadow: 0 10px 28px rgba(40,60,90,0.12); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: #D9483B; box-shadow: 0 0 0 4px rgba(217,72,59,0.18)"></span>
+        <span style="font-family: 'Klee One', serif; font-size: 14px; font-weight: 600; color: #B23B30">现在 → 17:30</span>
+      </div>
+      <h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">紧急任务出勤</h2>
+      <span style="font-size: 12.5px; color: #4A5868">东京城区 · 暂时看不了消息</span>
+    </article>
+
+    <article style="border-radius: 18px; padding: 14px 18px; background: rgba(255,255,255,0.38); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.75); display: flex; flex-direction: column; gap: 5px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 17px; font-weight: 700">就寝</h2>
+        <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">04:00 – 07:00 · 住处</span>
+      </div>
+      <p style="margin: 2px 0 0; font-family: 'Klee One', serif; font-size: 15px; line-height: 1.75; color: #34404D">三小时，够了。</p>
+    </article>
+
+    <article style="border-radius: 18px; padding: 14px 18px; background: rgba(255,255,255,0.38); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.75); display: flex; flex-direction: column; gap: 5px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 17px; font-weight: 700">起床洗漱</h2>
+        <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">07:00 – 07:30 · 住处</span>
+      </div>
+      <p style="margin: 2px 0 0; font-family: 'Klee One', serif; font-size: 15px; line-height: 1.75; color: #34404D">三小时睡够了，起来照例对着镜子确认一下——嗯，还是这么好看。把遮眼布扔到床头，今天是周四，年末了，高专的气氛开始变得奇怪，连走廊都显得比平时安静。</p>
+    </article>
+
+    <article style="border-radius: 18px; padding: 14px 18px; background: rgba(255,255,255,0.38); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.75); display: flex; flex-direction: column; gap: 5px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 17px; font-weight: 700">通勤进校</h2>
+        <span style="font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">07:30 – 08:30</span>
+      </div>
+      <span style="align-self: flex-start; font-size: 11.5px; color: #6E4F12; background: rgba(255,226,140,0.7); padding: 2px 8px; border-radius: 8px">可能会看手机</span>
+      <p style="margin: 2px 0 0; font-family: 'Klee One', serif; font-size: 15px; line-height: 1.75; color: #34404D">住在高专，通勤说是通勤其实就是在校园里逛一圈。顺路绕到便利店买了两个大福，限定冬季口味，草莓奶油的，吃完第一个就后悔没多买一个。</p>
+    </article>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":740}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>朋友圈</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1320px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <main style="position: relative; display: flex; flex-direction: column">
+    <div style="position: relative; height: 230px">
+      <div data-picture-slot style="position: absolute; inset: 0; background: rgba(198,214,228,0.7); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #4A5868">朋友圈封面</div>
+      <a href="#" aria-label="发朋友圈" style="position: absolute; top: 14px; right: 14px; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.55); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center; color: #24303D"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></a>
+      <div style="position: absolute; right: 16px; bottom: -26px; display: flex; align-items: flex-end; gap: 10px">
+        <b style="margin-bottom: 32px; font-size: 16px; font-weight: 500; color: #FFFFFF; text-shadow: 0 1px 6px rgba(0,0,0,0.35)">[你的昵称]</b>
+        <span data-picture-slot style="width: 66px; height: 66px; border-radius: 16px; background: rgba(220,226,232,0.95); border: 3px solid #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #4A5868">我</span>
+      </div>
+    </div>
+    <a href="#" style="align-self: center; margin-top: 40px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 4px; border-radius: 18px; background: rgba(255,255,255,0.55); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); font-size: 12.5px">
+      <span style="width: 28px; height: 28px; border-radius: 50%; background: rgba(198,214,228,0.95)"></span>五条 悟 评论了你 · 1</a>
+    <div style="margin-top: 6px"><article style="display: flex; gap: 10px; padding: 16px 16px; border-bottom: 1px solid rgba(36,48,61,0.07)">
+        <span data-picture-slot style="width: 42px; height: 42px; border-radius: 12px; background: rgba(198,214,228,0.95); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">头像</span>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px">
+          <b style="font-size: 14.5px; font-weight: 500; color: #2F5F8C">五条 悟</b><p lang="ja" style="margin: 0; font-family: 'Klee One', serif; font-size: 15px; line-height: 1.6; font-weight: 600">限定の大福、ラスト一個ゲット。誰にもあげない</p><p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #4A5868">限定大福，抢到最后一个。谁也不给</p><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-width: 240px"><span data-picture-slot style="aspect-ratio: 1 / 1; border-radius: 6px; background: rgba(220,226,232,0.95); display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">照片</span></div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #4A5868"><span>2 小时前 · 东京</span><button aria-label="点赞或评论" style="width: 32px; height: 24px; border: 0; border-radius: 6px; background: rgba(36,48,61,0.07); color: #4A5868; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg></button></div>
+          <div style="border-radius: 10px; background: rgba(255,255,255,0.55); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px">
+            <span style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: #2F5F8C"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>夏油 傑、你</span>
+            <p style="margin: 0; font-size: 13px; line-height: 1.55"><b style="font-weight: 500; color: #2F5F8C">夏油 傑</b>：<span lang="ja" style="font-family: 'Klee One', serif; font-weight: 600">昨日も同じこと言ってたね</span><span style="display: block; font-size: 11.5px; color: #4A5868">你昨天也这么说</span></p><p style="margin: 0; font-size: 13px; line-height: 1.55"><b style="font-weight: 500; color: #2F5F8C">你</b>：<span lang="ja" style="font-family: 'Klee One', serif; font-weight: 600">给我留一口！</span></p><p style="margin: 0; font-size: 13px; line-height: 1.55"><b style="font-weight: 500; color: #2F5F8C">五条 悟</b>：<span lang="ja" style="font-family: 'Klee One', serif; font-weight: 600">やだ</span><span style="display: block; font-size: 11.5px; color: #4A5868">不要</span></p>
+          </div>
+        </div>
+      </article><article style="display: flex; gap: 10px; padding: 16px 16px; border-bottom: 1px solid rgba(36,48,61,0.07)">
+        <span data-picture-slot style="width: 42px; height: 42px; border-radius: 12px; background: rgba(220,226,232,0.95); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">头像</span>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px">
+          <b style="font-size: 14.5px; font-weight: 500; color: #2F5F8C">你</b><p style="margin: 0; font-size: 14.5px; line-height: 1.6">期末周第三天，图书馆的灯比我还亮</p><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-width: 240px"><span data-picture-slot style="aspect-ratio: 1 / 1; border-radius: 6px; background: rgba(220,226,232,0.95); display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">照片</span><span data-picture-slot style="aspect-ratio: 1 / 1; border-radius: 6px; background: rgba(220,226,232,0.95); display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">照片</span></div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #4A5868"><span>昨天 22:40</span><button aria-label="点赞或评论" style="width: 32px; height: 24px; border: 0; border-radius: 6px; background: rgba(36,48,61,0.07); color: #4A5868; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg></button></div>
+          <div style="border-radius: 10px; background: rgba(255,255,255,0.55); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px">
+            <span style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: #2F5F8C"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>五条 悟</span>
+            <p style="margin: 0; font-size: 13px; line-height: 1.55"><b style="font-weight: 500; color: #2F5F8C">五条 悟</b>：<span lang="ja" style="font-family: 'Klee One', serif; font-weight: 600">早く寝ろって。終わったらご褒美な</span><span style="display: block; font-size: 11.5px; color: #4A5868">快去睡。考完有奖励</span></p>
+          </div>
+        </div>
+      </article><article style="display: flex; gap: 10px; padding: 16px 16px; border-bottom: 1px solid rgba(36,48,61,0.07)">
+        <span data-picture-slot style="width: 42px; height: 42px; border-radius: 12px; background: rgba(230,218,211,0.95); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #4A5868">头像</span>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px">
+          <b style="font-size: 14.5px; font-weight: 500; color: #2F5F8C">夏油 傑</b><p lang="ja" style="margin: 0; font-family: 'Klee One', serif; font-size: 15px; line-height: 1.6; font-weight: 600">[他发的一条动态]</p><p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #4A5868">[中文翻译]</p>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #4A5868"><span>昨天</span><button aria-label="点赞或评论" style="width: 32px; height: 24px; border: 0; border-radius: 6px; background: rgba(36,48,61,0.07); color: #4A5868; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg></button></div>
+          <div style="border-radius: 10px; background: rgba(255,255,255,0.55); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px">
+            <span style="display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: #2F5F8C"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>[谁点了赞]</span>
+            <p style="margin: 0; font-size: 13px; line-height: 1.55"><b style="font-weight: 500; color: #2F5F8C">[角色名]</b>：<span lang="ja" style="font-family: 'Klee One', serif; font-weight: 600">[评论]</span></p>
+          </div>
+        </div>
+      </article></div>
+  </main>
+
+  <nav aria-label="主导航" style="position: absolute; left: 16px; right: 16px; bottom: 20px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px; border-radius: 28px; background: rgba(255,255,255,0.55); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 10px 30px rgba(40,60,90,0.15)">
+    <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; color: #4A5868">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>首页</a>
+    <a href="ChatList.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; color: #4A5868">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>消息</a>
+    <a href="#" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 22px; background: rgba(255,255,255,0.75); font-size: 11px; font-weight: 500; color: #24303D">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3c2.5 3 2.5 15 0 18M3 12h18M5 7.5c4 1.5 10 1.5 14 0M5 16.5c4-1.5 10-1.5 14 0"/></svg>朋友圈</a>
+    <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; color: #4A5868">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>设置</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

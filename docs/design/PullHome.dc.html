@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>首页（可下拉）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -60px; left: -80px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(50px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 260px; right: -100px; width: 280px; height: 280px; border-radius: 50%; background: #E6DAD3; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; bottom: -40px; left: 0; width: 300px; height: 260px; border-radius: 50%; background: #EFE9DA; filter: blur(55px); opacity: 0.65"></div>
+  </div>
+
+  <main style="position: relative; display: flex; flex-direction: column; gap: 18px; padding: 10px 22px 0">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+      <span style="width: 36px; height: 4px; border-radius: 2px; background: rgba(36,48,61,0.22)"></span>
+      <span style="font-size: 11px; color: #4A5868">下拉打开小工具</span>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: baseline">
+      <span style="font-family: 'Klee One', serif; font-size: 15px; color: #4A5868">12月10日 · 木曜日</span>
+      <span style="font-family: 'Klee One', serif; font-size: 15px; color: #4A5868">第 <b style="font-size: 22px; color: #2F5F8C">138</b> 天</span>
+    </div>
+
+    <div style="display: flex; gap: 16px; align-items: flex-end">
+      <div style="position: relative; transform: rotate(-3deg); flex-shrink: 0">
+        <div style="padding: 7px; border-radius: 18px; background: rgba(255,255,255,0.45); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.85); box-shadow: 0 8px 24px rgba(40,60,90,0.12)">
+          <div data-picture-slot style="width: 136px; height: 156px; border-radius: 12px; background: rgba(255,255,255,0.6); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #4A5868">他的立绘</div>
+        </div>
+        <span style="position: absolute; top: -9px; left: 46px; width: 56px; height: 18px; background: rgba(150,190,225,0.6); transform: rotate(5deg)"></span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px">
+        <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 26px; font-weight: 700">你好呀</h1>
+        <p style="margin: 0; font-family: 'Klee One', serif; font-size: 14px; line-height: 1.6; color: #4A5868">悟已经陪你<br>走过 138 天了</p>
+      </div>
+    </div>
+
+    <a href="#" aria-label="他此刻在做什么，点开看他的一天" style="border-radius: 20px; padding: 16px 18px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 28px rgba(40,60,90,0.1); display: flex; flex-direction: column; gap: 6px">
+      <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #4A5868"><span style="width: 8px; height: 8px; border-radius: 50%; background: #D9483B"></span>此刻 · 暂时看不了消息</span>
+      <span style="font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">紧急任务出勤中</span>
+      <span style="font-family: 'Klee One', serif; font-size: 14px; color: #4A5868">东京城区，大概 17:30 回来</span>
+    </a>
+
+    <section aria-label="今日悟语" style="border-radius: 20px; padding: 16px 18px; background: rgba(255,255,255,0.32); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.75); display: flex; flex-direction: column; gap: 8px">
+      <span style="font-size: 12px; color: #4A5868; letter-spacing: 0.15em">今日悟语</span>
+      <p lang="ja" style="margin: 0; font-family: 'Klee One', serif; font-size: 19px; line-height: 1.7; font-weight: 600">今日も無事でよかった。<br>当たり前じゃないから。</p>
+      <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #4A5868">今天也平安真好。这可不是理所当然的事。</p>
+    </section>
+  </main>
+
+  <nav aria-label="主导航" style="position: absolute; left: 40px; right: 40px; bottom: 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px; border-radius: 28px; background: rgba(255,255,255,0.55); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 10px 30px rgba(40,60,90,0.15)">
+    <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 22px; background: rgba(255,255,255,0.75); font-size: 11px; font-weight: 500; color: #24303D">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>首页</a>
+    <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; color: #4A5868">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>聊天</a>
+    <a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; font-size: 11px; color: #4A5868">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/></svg>他的一天</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

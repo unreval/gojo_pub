@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>外观设置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: {{p.bg}}; font-family: 'Noto Sans SC', sans-serif; color: {{p.text}}; overflow: hidden; transition: background 0.3s">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -60px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: {{p.b1}}; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: {{p.b2}}; filter: blur(60px); opacity: 0.55"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; gap: 4px; padding: 14px 12px 6px 6px">
+    <a href="Settings2.dc.html" aria-label="返回设置" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">外观</h1>
+  </header>
+
+  <main style="position: relative; display: flex; flex-direction: column; gap: 16px; padding: 6px 16px 0">
+
+    <div style="align-self: center; width: 240px; border-radius: 22px; padding: 12px; background: {{p.glass}}; border: 1px solid {{p.line}}; box-shadow: 0 10px 26px {{p.shadow}}; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="width: 26px; height: 26px; border-radius: 50%; background: {{p.soft}}"></span>
+        <span style="font-family: 'Noto Serif SC', serif; font-size: 13px; font-weight: 700">五条 悟</span>
+      </div>
+      <span lang="ja" style="align-self: flex-start; max-width: 84%; padding: 7px 10px; border-radius: 14px 14px 14px 4px; background: {{p.bubble}}; border: 1px solid {{p.line}}; font-family: 'Klee One', serif; font-size: 12.5px; line-height: 1.5; font-weight: 600">まだ起きてんの？<br><span style="font-family: 'Noto Sans SC', sans-serif; font-weight: 400; font-size: 11px; color: {{p.sub}}">还没睡？</span></span>
+      <span style="align-self: flex-end; padding: 7px 10px; border-radius: 14px 14px 4px 14px; background: {{p.accent}}; color: {{p.onAccent}}; font-size: 12.5px">背不完了……</span>
+    </div>
+
+    <section aria-label="显示模式" style="display: flex; flex-direction: column; gap: 6px">
+      <span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: {{p.sub}}">显示模式</span>
+      <div role="radiogroup" aria-label="显示模式" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px; border-radius: 16px; background: {{p.glass}}; border: 1px solid {{p.line}}">
+        <sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+          <button role="radio" aria-checked="{{m.checked}}" onClick="{{m.pick}}" style="{{m.style}}">{{m.label}}</button>
+        </sc-for>
+      </div>
+      <span style="margin: 2px 6px 0; font-size: 12px; color: {{p.sub}}">跟随系统时，晚上 22:00 后也会自动切到深夜</span>
+    </section>
+
+    <section aria-label="主题色" style="display: flex; flex-direction: column; gap: 6px">
+      <span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: {{p.sub}}">主题色 · 都调低了饱和度，久看不刺眼</span>
+      <div role="radiogroup" aria-label="主题色" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 14px 8px; border-radius: 20px; background: {{p.glass}}; border: 1px solid {{p.line}}">
+        <sc-for list="{{swatches}}" as="s" hint-placeholder-count="5">
+          <button role="radio" aria-checked="{{s.checked}}" aria-label="{{s.name}}" onClick="{{s.pick}}" style="border: 0; background: transparent; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; color: {{s.labelColor}}; font-size: 11.5px">
+            <span style="width: 40px; height: 40px; border-radius: 50%; background: {{s.color}}; box-shadow: {{s.ring}}; display: flex; align-items: center; justify-content: center; color: {{s.check}}">
+              <sc-if value="{{s.selected}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></sc-if>
+            </span>{{s.name}}
+          </button>
+        </sc-for>
+      </div>
+    </section>
+
+    <section aria-label="护眼" style="display: flex; flex-direction: column; border-radius: 20px; background: {{p.glass}}; border: 1px solid {{p.line}}">
+      <label style="display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid {{p.divider}}">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px">柔和背景</span><span style="font-size: 12px; color: {{p.sub}}">不用纯白和纯黑，减少反光</span></span>
+        <span role="switch" aria-checked="true" style="width: 46px; height: 28px; border-radius: 14px; background: {{p.accent}}; position: relative; flex-shrink: 0"><span style="position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF"></span></span>
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 8px; padding: 13px 16px">
+        <span style="display: flex; justify-content: space-between; font-size: 15px"><span>聊天字号</span><span style="font-size: 12px; color: {{p.sub}}">小 — 大</span></span>
+        <input type="range" min="0" max="4" value="2" style="width: 100%; accent-color: {{p.accent}}">
+      </label>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const THEMES = [
+  { id: 'blue',   name: '雾蓝',   light: '#3E6E9C', dark: '#8DB0D3', tl: '#C6D6E4', td: '#2A4058' },
+  { id: 'purple', name: '藤紫',   light: '#6B5B95', dark: '#AD9FD3', tl: '#D5CFE2', td: '#3A3352' },
+  { id: 'red',    name: '豆沙红', light: '#A65D5D', dark: '#D49595', tl: '#E6D2CF', td: '#4A2E30' },
+  { id: 'green',  name: '松绿',   light: '#3F7A64', dark: '#86BBA4', tl: '#CDDCD3', td: '#2A4339' },
+  { id: 'amber',  name: '琥珀',   light: '#946425', dark: '#D6AB72', tl: '#EBDDC4', td: '#4A3A24' }
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { theme: 'purple', mode: 'light' }; }
+  renderVals() {
+    const dark = this.state.mode === 'dark';
+    const t = THEMES.find((x) => x.id === this.state.theme) || THEMES[0];
+    const accent = dark ? t.dark : t.light;
+    const p = dark ? {
+      bg: '#15181D', text: '#E4E6EA', sub: '#9AA3AE', glass: 'rgba(255,255,255,0.06)', line: 'rgba(255,255,255,0.10)',
+      divider: 'rgba(255,255,255,0.07)', shadow: 'rgba(0,0,0,0.35)', bubble: 'rgba(255,255,255,0.08)', soft: 'rgba(255,255,255,0.12)',
+      b1: t.td, b2: '#2E3440', accent: accent, onAccent: '#15181D'
+    } : {
+      bg: '#EEF0F2', text: '#24303D', sub: '#4A5868', glass: 'rgba(255,255,255,0.5)', line: 'rgba(255,255,255,0.9)',
+      divider: 'rgba(36,48,61,0.07)', shadow: 'rgba(40,60,90,0.10)', bubble: 'rgba(255,255,255,0.8)', soft: t.tl,
+      b1: t.tl, b2: '#E6DAD3', accent: accent, onAccent: '#FFFFFF'
+    };
+    const modes = [['light', '浅色'], ['dark', '深夜'], ['auto', '跟随系统']].map(([id, label]) => {
+      const on = this.state.mode === id;
+      return {
+        label, checked: on ? 'true' : 'false',
+        pick: () => this.setState({ mode: id }),
+        style: 'height: 40px; border: 0; border-radius: 12px; font-size: 14px; ' + (on
+          ? 'background: ' + (dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.95)') + '; font-weight: 500; color: ' + p.text
+          : 'background: transparent; color: ' + p.sub)
+      };
+    });
+    const swatches = THEMES.map((x) => {
+      const sel = x.id === this.state.theme;
+      return {
+        name: x.name, color: dark ? x.dark : x.light, selected: sel, checked: sel ? 'true' : 'false',
+        ring: sel ? '0 0 0 3px ' + p.bg + ', 0 0 0 5px ' + (dark ? x.dark : x.light) : 'none',
+        check: dark ? '#15181D' : '#FFFFFF', labelColor: sel ? p.text : p.sub,
+        pick: () => this.setState({ theme: x.id })
+      };
+    });
+    return { p, modes, swatches };
+  }
+}
+</script>
+</body>
+</html>

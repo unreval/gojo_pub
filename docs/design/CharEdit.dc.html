@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>编辑角色</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 860px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; gap: 4px; padding: 14px 12px 6px 6px">
+    <a href="Settings2.dc.html" aria-label="返回" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </a>
+    <h1 style="margin: 0; flex: 1; font-family: 'Noto Serif SC', serif; font-size: 20px; font-weight: 700">编辑角色</h1>
+    <button style="height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: #24303D; color: #FFFFFF; font-size: 13.5px">保存</button>
+  </header>
+  <main style="position: relative; display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 24px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+      <div data-picture-slot style="width: 84px; height: 84px; border-radius: 50%; background: rgba(198,214,228,0.85); border: 3px solid #FFFFFF; box-shadow: 0 6px 18px rgba(40,60,90,0.12); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #4A5868">换头像</div>
+    </div>
+    <section aria-label="基本" style="display: flex; flex-direction: column; gap: 6px"><span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">基本</span>
+      <div style="border-radius: 20px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 24px rgba(40,60,90,0.08); display: flex; flex-direction: column; gap: 12px; padding: 16px">
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #4A5868">名字<span style="display: flex; gap: 8px"><input value="五条 悟" placeholder="" style="flex: 1; height: 42px; border: 1px solid rgba(255,255,255,0.95); border-radius: 12px; background: rgba(255,255,255,0.7); padding: 0 12px; font: inherit; font-size: 14px; color: #24303D; outline: none; min-width: 0"></span></label>
+        <a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0; font-size: 14.5px"><span style="display: flex; flex-direction: column; gap: 2px"><span>角色卡</span><span style="font-size: 12px; color: #4A5868">人设、称呼、说话方式、日程风格</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+      </div>
+    </section>
+    <section aria-label="声音" style="display: flex; flex-direction: column; gap: 6px"><span style="margin: 0 6px; font-family: 'Klee One', serif; font-size: 13px; color: #4A5868">声音</span>
+      <div style="border-radius: 20px; background: rgba(255,255,255,0.5); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 8px 24px rgba(40,60,90,0.08); display: flex; flex-direction: column; gap: 14px; padding: 16px">
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <span>语音服务：Fish Audio</span>
+        </div>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #4A5868">声音 ID<span style="display: flex; gap: 8px"><input value="" placeholder="在 Fish Audio 复制声音的 ID 粘贴到这里" style="flex: 1; height: 42px; border: 1px solid rgba(255,255,255,0.95); border-radius: 12px; background: rgba(255,255,255,0.7); padding: 0 12px; font: inherit; font-size: 14px; color: #24303D; outline: none; min-width: 0"></span></label>
+        <div role="radiogroup" aria-label="语音模型" style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 12.5px; color: #4A5868">语音模型</span>
+          <div style="display: flex; gap: 8px">
+            <button role="radio" aria-checked="true" style="height: 36px; padding: 0 14px; border-radius: 18px; border: 1.5px solid #3E6E9C; background: rgba(255,255,255,0.85); font-size: 13px; color: #24303D">Drama 3 · 推荐</button>
+            <button role="radio" aria-checked="false" style="height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.9); background: rgba(255,255,255,0.45); font-size: 13px; color: #4A5868">S3 Pro</button>
+          </div>
+        </div>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #4A5868">试听这句话<span style="display: flex; gap: 8px"><input value="まだ起きてんの？明日テストって言ってたよね" placeholder="" style="flex: 1; height: 42px; border: 1px solid rgba(255,255,255,0.95); border-radius: 12px; background: rgba(255,255,255,0.7); padding: 0 12px; font: inherit; font-size: 14px; color: #24303D; outline: none; min-width: 0"><button aria-label="试听" style="width: 42px; height: 42px; flex-shrink: 0; border: 0; border-radius: 50%; background: #3E6E9C; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></button></span></label>
+        <span style="font-size: 12px; line-height: 1.6; color: #4A5868">语音按字数折算成 token，从会员额度里扣。用自定义接口时，语音照样扣会员额度。</span>
+      </div>
+    </section>
+    <button style="height: 46px; border: 1px solid rgba(217,72,59,0.35); border-radius: 23px; background: rgba(255,255,255,0.4); color: #B23B30; font-size: 14px">删除这个角色</button>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

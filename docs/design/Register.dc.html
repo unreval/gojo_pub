@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>注册</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#24303D;text-decoration:none}a:hover{color:#3E6E9C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #EEF0F2; font-family: 'Noto Sans SC', sans-serif; color: #24303D; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0">
+    <div style="position: absolute; top: -40px; right: -90px; width: 300px; height: 300px; border-radius: 50%; background: #C6D6E4; filter: blur(55px); opacity: 0.6"></div>
+    <div style="position: absolute; top: 420px; left: -120px; width: 300px; height: 300px; border-radius: 50%; background: #E6DAD3; filter: blur(60px); opacity: 0.6"></div>
+  </div>
+
+  <header style="position: relative; display: flex; align-items: center; padding: 14px 12px 0 6px">
+    <a href="Login.dc.html" aria-label="返回登录" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>
+  </header>
+  <main style="position: relative; display: flex; flex-direction: column; gap: 22px; padding: 6px 24px 0">
+    <div style="display: flex; flex-direction: column; gap: 6px; padding: 0 4px">
+      <h1 style="margin: 0; font-family: 'Noto Serif SC', serif; font-size: 26px; font-weight: 700">注册</h1>
+      <span style="font-size: 13.5px; line-height: 1.6; color: #4A5868">现在是内测，需要邀请码才能注册。</span>
+    </div>
+    <form style="border-radius: 24px; background: rgba(255,255,255,0.5); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); border: 1px solid rgba(255,255,255,0.9); box-shadow: 0 10px 30px rgba(40,60,90,0.10); display: flex; flex-direction: column; gap: 14px; padding: 22px">
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A5868">邀请码
+        <span style="position: relative; display: flex"><input type="text" placeholder="向朋友或管理员要一个" style="flex: 1; min-width: 0; height: 50px; border: 1px solid rgba(255,255,255,0.95); border-radius: 14px; background: rgba(255,255,255,0.75); padding: 0 14px 0 14px; font: inherit; font-size: 15.5px; color: #24303D; outline: none"></span></label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A5868">用户名
+        <span style="position: relative; display: flex"><input type="text" placeholder="3~32 位" style="flex: 1; min-width: 0; height: 50px; border: 1px solid rgba(255,255,255,0.95); border-radius: 14px; background: rgba(255,255,255,0.75); padding: 0 14px 0 14px; font: inherit; font-size: 15.5px; color: #24303D; outline: none"></span><span style="font-size: 12px; color: #4A5868">只能用小写字母、数字和下划线，注册后不能改</span></label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A5868">密码
+        <span style="position: relative; display: flex"><input type="password" placeholder="至少 8 位" style="flex: 1; min-width: 0; height: 50px; border: 1px solid rgba(255,255,255,0.95); border-radius: 14px; background: rgba(255,255,255,0.75); padding: 0 48px 0 14px; font: inherit; font-size: 15.5px; color: #24303D; outline: none"><button type="button" aria-label="显示密码" style="position: absolute; right: 6px; top: 50%; margin-top: -20px; width: 40px; height: 40px; border: 0; background: transparent; color: #4A5868; display: flex; align-items: center; justify-content: center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A5868">再输一次密码
+        <span style="position: relative; display: flex"><input type="password" placeholder="" value="12345678" style="flex: 1; min-width: 0; height: 50px; border: 1.5px solid #B23B30; border-radius: 14px; background: rgba(255,255,255,0.75); padding: 0 14px 0 14px; font: inherit; font-size: 15.5px; color: #24303D; outline: none"></span><span style="font-size: 12px; color: #B23B30">两次输入的密码不一样</span></label>
+      <label style="display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; line-height: 1.6; color: #4A5868; cursor: pointer">
+        <input type="checkbox" style="margin: 3px 0 0; width: 16px; height: 16px; accent-color: #3E6E9C">
+        <span>我已阅读并同意 <a href="#" style="color: #2F5F8C">用户协议</a> 和 <a href="#" style="color: #2F5F8C">隐私政策</a></span>
+      </label>
+      <button type="submit" style="height: 52px; border: 0; border-radius: 26px; background: #24303D; color: #FFFFFF; font-size: 16px; font-weight: 500">注册并登录</button>
+    </form>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
