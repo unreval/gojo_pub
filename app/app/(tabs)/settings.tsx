@@ -245,7 +245,7 @@ export default function SettingsScreen() {
                       value={val}
                       onChangeText={v => setVal(f.key, v)}
                       onFocus={() => isSecret && onSecretFocus(f.key)}
-                      placeholder={f.hint || f.label}
+                      placeholder={f.hint}
                       placeholderTextColor={C.textMute}
                       autoCapitalize="none" autoCorrect={false} spellCheck={false}
                     />

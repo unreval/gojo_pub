@@ -18,7 +18,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { api } from '../../services/api';
+import { api } from '../services/api';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -38,8 +38,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import ChibiSprite from '../../components/ChibiSprite';
-import { C, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../../constants/theme';
+import ChibiSprite from '../components/ChibiSprite';
+import { C, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -56,6 +56,8 @@ const CELL_W_SM  = Math.floor((width - 24) / 7);   // 日期选择器 modal 里�
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),

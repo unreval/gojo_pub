@@ -1,7 +1,7 @@
 // app/(tabs)/accounting.tsx — 记账页(账户系统 + 后端持久化 + 转账 + 五条悟短评)
 // ★ v2 修复:两个 modal 里的输入被键盘遮挡的问题
 //   —— 手动监听键盘高度,给 modalBox 加 marginBottom,MIUI 也稳
-import { api } from '../../services/api';
+import { api } from '../services/api';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -10,8 +10,8 @@ import {
   TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
-import ChibiSprite from '../../components/ChibiSprite';
-import { C, CATEGORIES, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../../constants/theme';
+import ChibiSprite from '../components/ChibiSprite';
+import { C, CATEGORIES, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
 const INSIGHT_TTL_MS    = 30 * 60 * 1000;   // 30 分钟内不重复请求
 
 // ══════════════════════════════════════════════

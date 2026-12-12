@@ -9,7 +9,7 @@ const user = {
 };
 
 beforeEach(async () => {
-  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as typeof fetch;
+  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as unknown as typeof fetch;
   await SecureStore.deleteItemAsync('gojo_session');
   await adoptSession(user);
 });

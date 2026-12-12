@@ -5,7 +5,7 @@
 //   📖 她告诉过TA的（bond told，剧透与设定）
 //   🎭 TA的背景（character_memory，原作设定）
 // 交互：顶部切角色 · 点卡片修改 · 长按遗忘 · 背景模块可手动添加
-import { api } from '../../services/api';
+import { api } from '../services/api';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -23,7 +23,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { C, SERVER_URL, activeUserId } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId } from '../constants/theme';
 
 
 interface Character { id: string; name: string; avatar_url?: string | null; }

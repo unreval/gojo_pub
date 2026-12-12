@@ -28,12 +28,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
 import PendingTransactionCard, { Account as AcctType } from '../../components/PendingTransactionCard'; // ★ 记账确认卡
-import { C, SERVER_URL, activeUserId, nowTime, readScoped, writeScoped } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId, nowTime } from '../../constants/theme';
 import type { Message } from '../../types/message';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),
@@ -52,32 +54,10 @@ interface Character {
   greeting?: string;
   avatar_url?: string | null;
 }
-interface GroupMember {
-  id: string;
-  name: string;
-  voice_id?: string;
-  avatar_url?: string | null;
-  is_owner_role?: boolean;
-}
-interface GroupDetail {
-  id: number;
-  name: string;
-  members: GroupMember[];
-  msg_count?: number;
-}
 
 interface Segment {
   jp: string;
   zh: string;
-  audio_b64: string;
-}
-interface GroupReply {
-  msg_id?: number;
-  sender_id: string;
-  sender_name: string;
-  jp: string;
-  zh: string;
-  emotion: string;
   audio_b64: string;
 }
 
@@ -115,8 +95,7 @@ export default function ChatRoom() {
   const insets = useSafeAreaInsets();   // ★ 三键 / 手势条 / 刘海 底部安全区
 
   const chatId = (rawId || '') as string;
-  const isGroup = chatId.startsWith('group_');
-  const groupId = isGroup ? Number(chatId.replace('group_', '')) : null;
+  const retiredGroup = chatId.startsWith('group_');
 
   // Capture server/user at mount: an old request must not follow settings changes.
   const epochAtMount = React.useRef(sessionEpoch());
@@ -128,14 +107,12 @@ export default function ChatRoom() {
 
   // 标题区数据
   const [character, setCharacter] = useState<Character | null>(null);
-  const [group, setGroup]         = useState<GroupDetail | null>(null);
 
   // 聊天状态
   const [messages, setMessages]   = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading]     = useState(false);
   const [ready, setReady]         = useState(false);
-  const [showCall, setShowCall]   = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);  // ★ 手动监听键盘高度
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
   const [searchMode, setSearchMode]   = useState(false);
@@ -150,18 +127,12 @@ export default function ChatRoom() {
   const searchRef       = useRef<TextInput>(null);
   const currentSoundRef = useRef<Audio.Sound | null>(null);
   const checkingProactiveRef = useRef(false);
-  const interactionActiveRef = useRef(false);  // ★ 群聊互动轮询是否在进行
-  const [thinkingName, setThinkingName] = useState<string | null>(null);  // ★ 正在思考的角色名
-  const [showMention, setShowMention] = useState(false);  // ★ @成员选择面板
   const focusedRef = useRef(true);            // ★ 人是否还在这个页面
-  const [hasMore, setHasMore] = useState(false);      // ★ 群聊：还有更早的消息
-  const [loadingMore, setLoadingMore] = useState(false);
   const messagesRef = useRef<Message[]>([]);  // ★ 消息镜像（离开后仍能落盘）
   const lastSentRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });  // ★ 防抖：挡网络卡顿导致的重复发送
 
   useEffect(() => subscribeSessionEnd(() => {
     focusedRef.current = false;
-    interactionActiveRef.current = false;
     currentSoundRef.current?.unloadAsync().catch(() => {});
     currentSoundRef.current = null;
   }), []);
@@ -169,7 +140,6 @@ export default function ChatRoom() {
   useEffect(() => subscribeDeletion(deleted => {
     if (deleted.server !== scope.server || deleted.id !== scope.id) return;
     focusedRef.current = false;
-    interactionActiveRef.current = false;
     messagesRef.current = [];
     audioCacheRef.current = {};
     setMessages([]);
@@ -201,6 +171,7 @@ export default function ChatRoom() {
   // ── 拉对话对象信息 + 历史消息 ──
   useEffect(() => {
     (async () => {
+      if (retiredGroup) return;
       try {
         await migrateLegacy(scope);
         if (!alive()) return;
@@ -220,56 +191,22 @@ export default function ChatRoom() {
         }
 
         // 拉对话对象详情
-        if (isGroup && groupId != null) {
+        try {
+          const res = await api.get(`${scope.server}/characters/${chatId}`);
+          setCharacter(res.data);
+        } catch (e) { console.warn('load character error', e); }
+        // ★ 记账账户列表:提前拉,渲染前 accounts 就已就绪(旧的 pending 卡也能立刻可用)
+        try {
+          const accRes = await api.get(`${scope.server}/accounts?user_id=${scope.user}`);
+          setAccounts(accRes.data?.accounts || []);
+        } catch (e) { console.warn('load accounts error', e); }
+        const saved = await AsyncStorage.getItem(STORAGE_KEY);
+        if (saved) {
           try {
-            const res = await api.get(`${scope.server}/group/${groupId}`);
-            setGroup({
-              id: res.data.id,
-              name: res.data.name,
-              members: res.data.members || [],
-              msg_count: res.data.msg_count,
-            });
-            // ★ 群聊以服务器为准：把服务器历史转成本地消息（离开期间生成的回复也能看到）
-            const serverMsgs: Message[] = (res.data.messages || []).map((m: any) => ({
-              id: m.msg_id != null ? `g_${m.msg_id}` : `srv_${m.ts || Math.random()}`,
-              role: m.sender_type === 'user' ? 'user' : 'gojo',
-              text: m.sender_type === 'user' ? (m.zh || '') : (m.jp || m.zh || ''),
-              subtitle: m.sender_type === 'user' ? undefined : (m.zh || undefined),
-              time: m.ts
-                ? `${String(new Date(m.ts).getHours()).padStart(2, '0')}:${String(new Date(m.ts).getMinutes()).padStart(2, '0')}`
-                : '',
-              timestamp: m.ts || Date.now(),
-              senderId: m.sender_id,
-              senderName: m.sender_type === 'user' ? undefined : m.sender_name,
-            }));
-            setMessages(serverMsgs);
-            setHasMore(!!res.data.has_more);   // ★ 还有更早的消息可往前翻
-            // ★ 进群即已读：记录当前消息总数，列表页据此算未读红点
-            try {
-              await writeScoped(
-                `group_read_count_${groupId}`,
-                String(res.data.msg_count ?? serverMsgs.length)
-              );
-            } catch {}
-          } catch (e) { console.warn('load group error', e); }
-        } else {
-          try {
-            const res = await api.get(`${scope.server}/characters/${chatId}`);
-            setCharacter(res.data);
-          } catch (e) { console.warn('load character error', e); }
-          // ★ 记账账户列表:提前拉,渲染前 accounts 就已就绪(旧的 pending 卡也能立刻可用)
-          try {
-            const accRes = await api.get(`${scope.server}/accounts?user_id=${scope.user}`);
-            setAccounts(accRes.data?.accounts || []);
-          } catch (e) { console.warn('load accounts error', e); }
-          const saved = await AsyncStorage.getItem(STORAGE_KEY);
-          if (saved) {
-            try {
-              const parsed = JSON.parse(saved);
-              setMessages(Array.isArray(parsed) ? parsed.map(sanitizeStoredMessage) : []);
-            } catch {
-              setMessages([]);
-            }
+            const parsed = JSON.parse(saved);
+            setMessages(Array.isArray(parsed) ? parsed.map(sanitizeStoredMessage) : []);
+          } catch {
+            setMessages([]);
           }
         }
 
@@ -310,54 +247,43 @@ export default function ChatRoom() {
     writeMessages(scope, JSON.stringify(messages)).catch(() => {});
   }, [messages, ready]);
 
-  // ★ 已读计数 +delta（列表页红点 = 服务器总数 - 本地已读数）
-  const bumpRead = async (delta: number) => {
-    if (!isGroup || groupId == null) return;
-    try {
-      const name = `group_read_count_${groupId}`;
-      const v = parseInt((await readScoped(name)) || '0', 10);
-      await writeScoped(name, String(v + delta));
-    } catch {}
-  };
-
   // ★ 焦点管理：进入本页 → 标记在场、清掉本会话未读；
-  //   离开本页 → 停群互动轮询、停正在播的语音、后续消息静默落盘计未读
+  //   离开本页 → 停正在播的语音、后续消息静默落盘计未读
   useFocusEffect(useCallback(() => {
+    if (retiredGroup) return;
     focusedRef.current = true;
-    if (!isGroup) setUnread(scope, 0).catch(() => {});
+    setUnread(scope, 0).catch(() => {});
     return () => {
       focusedRef.current = false;
-      interactionActiveRef.current = false;
-      setThinkingName(null);
       currentSoundRef.current?.unloadAsync().catch(() => {});
       currentSoundRef.current = null;
     };
-  }, [chatId, isGroup]));
+  }, [chatId, retiredGroup]));
 
   // ★ 记账账户列表:进入/切回本页都刷新一次(别的 tab 加了账户,回来立刻能用)
   useFocusEffect(useCallback(() => {
-    if (isGroup) return;
+    if (retiredGroup) return;
     api.get(`${scope.server}/accounts?user_id=${scope.user}`)
       .then(r => setAccounts(r.data?.accounts || []))
       .catch(() => {});
-  }, [isGroup]));
+  }, [retiredGroup]));
 
   // ★ 主动消息:进入本页拉一次,把服务器上生成的主动汇报塞进聊天列表
   //   (proactive_scheduler 会存到 proactive_msg 表,前端进来才知道)
   useFocusEffect(useCallback(() => {
-    if (!ready || isGroup) return;
+    if (!ready || retiredGroup) return;
     // 稍延迟,让主 init 加载完成的 messages 先落地,避免和 fetchPendingProactive 的 setMessages 打架
     const t = setTimeout(() => { fetchPendingProactive(); }, 300);
     return () => clearTimeout(t);
-  }, [ready, chatId, isGroup]));
+  }, [ready, chatId, retiredGroup]));
 
   // 五条单聊保留的"主动提醒"轮询
   useFocusEffect(useCallback(() => {
-    if (ready && !isGroup && chatId === 'gojo') {
+    if (ready && chatId === 'gojo') {
       const t = setTimeout(() => { checkProactiveTasks(); }, 600);
       return () => clearTimeout(t);
     }
-  }, [ready, chatId, isGroup]));
+  }, [ready, chatId]));
 
   const checkProactiveTasks = async () => {
     if (!alive()) return;
@@ -430,39 +356,6 @@ export default function ChatRoom() {
     } catch (e) { console.warn('sendProactive error', e); }
   };
 
-  // ★ 群聊：往前翻更早的聊天记录（服务器永久保存，随便翻）
-  const loadEarlier = async () => {
-    if (!isGroup || groupId == null || loadingMore) return;
-    const oldest = messages.find(m => m.id.startsWith('g_'));
-    if (!oldest) return;
-    const beforeId = parseInt(oldest.id.replace('g_', ''), 10);
-    if (!beforeId) return;
-    try {
-      setLoadingMore(true);
-      const res = await api.get(`${scope.server}/group/${groupId}/history`, {
-        params: { before_id: beforeId, limit: 30 },
-      });
-      const older: Message[] = (res.data?.messages || []).map((m: any) => ({
-        id: m.msg_id != null ? `g_${m.msg_id}` : `srv_${m.ts || Math.random()}`,
-        role: m.sender_type === 'user' ? 'user' : 'gojo',
-        text: m.sender_type === 'user' ? (m.zh || '') : (m.jp || m.zh || ''),
-        subtitle: m.sender_type === 'user' ? undefined : (m.zh || undefined),
-        time: m.ts
-          ? `${String(new Date(m.ts).getHours()).padStart(2, '0')}:${String(new Date(m.ts).getMinutes()).padStart(2, '0')}`
-          : '',
-        timestamp: m.ts || Date.now(),
-        senderId: m.sender_id,
-        senderName: m.sender_type === 'user' ? undefined : m.sender_name,
-      }));
-      if (older.length > 0) setMessages(prev => [...older, ...prev]);
-      setHasMore(!!res.data?.has_more);
-    } catch (e: any) {
-      console.warn('loadEarlier', e?.message);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
   // 重播（★ 本地没有音频就现场重新合成——任何年代的老消息都能重播）
   const [resynthing, setResynthing] = useState<string | null>(null);
   const replayAudio = async (msgId: string) => {
@@ -473,7 +366,7 @@ export default function ChatRoom() {
     // 找到这条消息，拿日语原文和说话人
     const msg = messagesRef.current.find(m => m.id === msgId) || messages.find(m => m.id === msgId);
     if (!msg || msg.role === 'user' || !msg.text) return;
-    const speakerId = msg.senderId || (isGroup ? null : chatId);
+    const speakerId = msg.senderId || chatId;
     if (!speakerId) return;
 
     try {
@@ -631,10 +524,8 @@ export default function ChatRoom() {
   };
 
   // ★ 主动消息:拉服务器上"未读的主动汇报/问候",塞进聊天列表 + 标记已读
-  //   —— 群聊不用;proactive_scheduler 只发给单聊角色
   const fetchPendingProactive = async () => {
     if (!alive()) return;
-    if (isGroup) return;
     try {
       const res = await api.get(`${scope.server}/proactive/pending`, {
         params: { user_id: scope.user, character_id: chatId },
@@ -802,96 +693,11 @@ export default function ChatRoom() {
     }
   };
 
-  // 群聊：把多个角色的回复依次渲染
-  const appendGroupReplies = async (replies: GroupReply[]) => {
-    if (!alive()) return;
-    for (let i = 0; i < replies.length; i++) {
-      const r = replies[i];
-      const msgId = r.msg_id != null ? `g_${r.msg_id}` : `${Date.now()}_${i}_${r.sender_id}`;
-      let audioUri: string | null = null;
-      if (r.audio_b64 && r.audio_b64.length > 100) {
-        audioUri = await saveAudioFile(msgId, r.audio_b64);
-        if (audioUri) audioCacheRef.current[msgId] = audioUri;
-      }
-      const msg: Message = {
-        id: msgId, role: 'gojo',
-        text: r.jp, subtitle: r.zh, time: nowTime(), timestamp: Date.now(),
-        senderId: r.sender_id, senderName: r.sender_name,
-      };
-      setMessages(prev => [...prev, msg]);
-      scrollRef.current?.scrollToEnd({ animated: true });
-      bumpRead(1);
-      if (audioUri) await playAudioAndWait(audioUri);
-      if (i < replies.length - 1) await sleep(MSG_DELAY_MS);
-    }
-  };
-
-  // ★ 单条群聊回复追加(流式用)。用服务器 msg_id 作 id，重进群后与历史对得上（重播也能续上）
-  const appendOneGroupReply = async (r: GroupReply) => {
-    if (!alive()) return;
-    const msgId = r.msg_id != null ? `g_${r.msg_id}` : `${Date.now()}_${r.sender_id}`;
-    let audioUri: string | null = null;
-    if (r.audio_b64 && r.audio_b64.length > 100) {
-      audioUri = await saveAudioFile(msgId, r.audio_b64);
-      if (audioUri) audioCacheRef.current[msgId] = audioUri;
-    }
-    const msg: Message = {
-      id: msgId, role: 'gojo',
-      text: r.jp, subtitle: r.zh, time: nowTime(), timestamp: Date.now(),
-      senderId: r.sender_id, senderName: r.sender_name,
-    };
-    if (!focusedRef.current) {
-      // ★ 人已离开：不进状态、不播音、不计已读——服务器存着，回来时从历史加载并显示红点
-      return;
-    }
-    setMessages(prev => [...prev, msg]);
-    scrollRef.current?.scrollToEnd({ animated: true });
-    bumpRead(1);
-    if (audioUri) await playAudioAndWait(audioUri);
-  };
-
-  // ★ 群聊互动轮询(可打断)
-  const runGroupInteraction = async (originalText: string, turnsUsed: number) => {
-    interactionActiveRef.current = true;
-    let turns = turnsUsed;
-
-    while (interactionActiveRef.current && turns < 8) {
-      setThinkingName('有人想接话...');
-      try {
-        const contRes = await api.post(`${scope.server}/group/chat/continue`, {
-          group_id: groupId, turns_used: turns, user_text: originalText,
-        }, { timeout: 30000 });
-
-        if (!interactionActiveRef.current) break;
-        if (contRes.data?.done || !contRes.data?.replies?.length) break;
-
-        setThinkingName(null);
-        for (const r of contRes.data.replies) {
-          if (!interactionActiveRef.current) break;
-          await appendOneGroupReply(r);
-        }
-        turns++;
-      } catch (e) {
-        break;
-      }
-    }
-
-    setThinkingName(null);
-    interactionActiveRef.current = false;
-    pruneAudioFiles();
-  };
-
   // ── 发送（统一入口）──
   const sendImage = async (
     base64: string, mediaType: string, localUri: string, caption: string,
     video?: { frames: { data: string; media_type: string }[] },   // ★ 传了就是视频
   ) => {
-    // ★ 打断互动
-    if (isGroup && interactionActiveRef.current) {
-      interactionActiveRef.current = false;
-      setThinkingName(null);
-      await sleep(100);
-    }
     if (loading) return;
     setLoading(true);
     const userMsg: Message = {
@@ -901,65 +707,28 @@ export default function ChatRoom() {
     };
     setMessages(prev => [...prev, userMsg]);
     scrollRef.current?.scrollToEnd({ animated: true });
-    if (isGroup) bumpRead(1);
 
     try {
-      if (isGroup) {
-        if (video) {
-          Alert.alert('群聊暂不支持视频', '先在单聊里发给他吧，群聊的视频支持稍后再加。');
-          setMessages(prev => prev.filter(m => m.id !== userMsg.id));
-          setLoading(false);
-          return;
-        }
-        // ★ 群聊发图:第一波(不互动)
-        const res = await api.post(`${scope.server}/group/chat`, {
-          group_id: groupId,
-          text: caption,
-          user_id: scope.user,
-          image_base64: base64,
-          media_type: mediaType,
-          allow_interaction: false,
-        }, { timeout: 60000 });
-        const replies: GroupReply[] = res.data?.replies || [];
-        if (replies.length === 0) {
-          const sys: Message = {
-            id: `${Date.now()}_sys`, role: 'gojo',
-            text: '（群里暂时没人接话）', time: nowTime(), timestamp: Date.now(),
-          };
-          setMessages(prev => [...prev, sys]);
-        } else {
-          for (const r of replies) {
-            await appendOneGroupReply(r);
-          }
-        }
-        setLoading(false);
-        if (replies.length > 0) {
-          runGroupInteraction(caption || '📷 [图片]', replies.length);
-        }
-        return;
+      const payload: any = {
+        user_id: scope.user,
+        text: caption,
+        character_id: chatId,
+      };
+      if (video) {
+        payload.images = video.frames;
+        payload.is_video = true;
       } else {
-        // 单聊发图/发视频（视频=按时间顺序的多帧）
-        const payload: any = {
-          user_id: scope.user,
-          text: caption,
-          character_id: chatId,
-        };
-        if (video) {
-          payload.images = video.frames;
-          payload.is_video = true;
-        } else {
-          payload.image_base64 = base64;
-          payload.media_type = mediaType;
-        }
-        const res = await api.post(`${scope.server}/chat/image`, payload,
-          { timeout: video ? 90000 : 60000 });
-        await processResponseExtras(res.data);
-        const segments: Segment[] = res.data?.messages || [];
-        if (segments.length === 0) { Alert.alert('回复异常', '没有收到有效回复'); return; }
-        await appendSegments(segments, `${Date.now()}`);
-        // ★ 记账:LLM 检测到消费就插确认卡(放在气泡之后)
-        if (res.data?.pending_transaction) insertPendingCard(res.data.pending_transaction);
+        payload.image_base64 = base64;
+        payload.media_type = mediaType;
       }
+      const res = await api.post(`${scope.server}/chat/image`, payload,
+        { timeout: video ? 90000 : 60000 });
+      await processResponseExtras(res.data);
+      const segments: Segment[] = res.data?.messages || [];
+      if (segments.length === 0) { Alert.alert('回复异常', '没有收到有效回复'); return; }
+      await appendSegments(segments, `${Date.now()}`);
+      // ★ 记账:LLM 检测到消费就插确认卡(放在气泡之后)
+      if (res.data?.pending_transaction) insertPendingCard(res.data.pending_transaction);
       pruneAudioFiles();
     } catch (e: any) {
       Alert.alert('发送失败', e?.message ?? '请确认服务器正常运行');
@@ -977,74 +746,29 @@ export default function ChatRoom() {
       return;
     }
     lastSentRef.current = { text, at: now };
-    // ★ 打断:如果群里还在互动,立刻停掉,让新消息优先
-    if (isGroup && interactionActiveRef.current) {
-      interactionActiveRef.current = false;
-      setThinkingName(null);
-      await sleep(100);
-    }
     if (loading) return;
     setInputText('');
-    setShowMention(false);
     if (searchMode) { setSearchMode(false); setSearchQuery(''); }
 
     const userMsg: Message = { id: Date.now().toString(), role: 'user', text, time: nowTime(), timestamp: Date.now() };
     setMessages(prev => [...prev, userMsg]);
-    if (isGroup) bumpRead(1);
     setLoading(true);
 
     try {
-      if (isGroup) {
-        // ★ 扫描文本里的 @角色名 → 传给后端，被@的人强制先回话
-        let mentionedId: string | null = null;
-        if (group) {
-          for (const m of group.members) {
-            if (text.includes('@' + m.name)) { mentionedId = m.id; break; }
-          }
-        }
-        // ★ 第一波:只拿直接回复,不做互动循环
-        const res = await api.post(`${scope.server}/group/chat`, {
-          group_id: groupId,
-          text,
-          user_id: scope.user,
-          mentioned_id: mentionedId,
-          allow_interaction: false,
-        });
-        const replies: GroupReply[] = res.data?.replies || [];
-        if (replies.length === 0) {
-          const sys: Message = {
-            id: `${Date.now()}_sys`, role: 'gojo',
-            text: '（群里暂时没人接话）', time: nowTime(), timestamp: Date.now(),
-          };
-          setMessages(prev => [...prev, sys]);
-        } else {
-          // 逐条显示第一波回复
-          for (const r of replies) {
-            await appendOneGroupReply(r);
-          }
-        }
-        // ★ 第一波完了,解锁输入,开始互动轮询(用户随时可以打断)
-        setLoading(false);
-        if (replies.length > 0) {
-          runGroupInteraction(text, replies.length);
-        }
-        return; // ← 不走 finally 的 setLoading(false),因为已经手动设了
-      } else {
-        const res = await api.post(`${scope.server}/chat/text`, {
-          text, user_id: scope.user, character_id: chatId,
-        });
-        await processResponseExtras(res.data);
-        let segments: Segment[] = [];
-        if (Array.isArray(res.data?.messages) && res.data.messages.length > 0) {
-          segments = res.data.messages;
-        } else if (res.data?.jp) {
-          segments = [{ jp: res.data.jp, zh: res.data.zh ?? '', audio_b64: res.data.audio_b64 ?? '' }];
-        }
-        if (segments.length === 0) { Alert.alert('回复异常', '没有收到有效回复'); return; }
-        await appendSegments(segments, `${Date.now()}`);
-        // ★ 记账:LLM 检测到消费就插确认卡(放在气泡之后)
-        if (res.data?.pending_transaction) insertPendingCard(res.data.pending_transaction);
+      const res = await api.post(`${scope.server}/chat/text`, {
+        text, user_id: scope.user, character_id: chatId,
+      });
+      await processResponseExtras(res.data);
+      let segments: Segment[] = [];
+      if (Array.isArray(res.data?.messages) && res.data.messages.length > 0) {
+        segments = res.data.messages;
+      } else if (res.data?.jp) {
+        segments = [{ jp: res.data.jp, zh: res.data.zh ?? '', audio_b64: res.data.audio_b64 ?? '' }];
       }
+      if (segments.length === 0) { Alert.alert('回复异常', '没有收到有效回复'); return; }
+      await appendSegments(segments, `${Date.now()}`);
+      // ★ 记账:LLM 检测到消费就插确认卡(放在气泡之后)
+      if (res.data?.pending_transaction) insertPendingCard(res.data.pending_transaction);
       pruneAudioFiles();
     } catch (e: any) {
       Alert.alert('连接失败', e?.message ?? '请确认服务器正常运行');
@@ -1072,7 +796,7 @@ export default function ChatRoom() {
   };
 
   const clearHistory = () =>
-    Alert.alert('清空记录', isGroup ? '会连服务器上的群记录一起清空，确认？' : '只清空这个会话的记录，确认？', [
+    Alert.alert('清空记录', '只清空这个会话的记录，确认？', [
       { text: '取消', style: 'cancel' },
       { text: '清空', style: 'destructive',
         onPress: async () => {
@@ -1080,11 +804,6 @@ export default function ChatRoom() {
           audioCacheRef.current = {};
           await AsyncStorage.removeItem(STORAGE_KEY);
           try { await clearAudioDirectory(scope); } catch {}
-          // ★ 群聊以服务器为准：不清服务器的话，一进群又全回来了
-          if (isGroup && groupId != null) {
-            try { await api.delete(`${scope.server}/group/${groupId}/messages`); } catch {}
-            try { await writeScoped(`group_read_count_${groupId}`, '0'); } catch {}
-          }
         }
       },
     ]);
@@ -1149,12 +868,8 @@ export default function ChatRoom() {
   };
 
   // 标题区
-  const headerTitle = isGroup
-    ? (group?.name || '群聊')
-    : (character?.name || chatId);
-  const headerSub = isGroup
-    ? (group ? `${group.members.length} 个成员` : '加载中...')
-    : (chatId === 'gojo' ? '最强的男人' : '');
+  const headerTitle = character?.name || chatId;
+  const headerSub = chatId === 'gojo' ? '最强的男人' : '';
 
   // 渲染过滤
   const displayMessages = searchMode && searchQuery.trim()
@@ -1164,6 +879,15 @@ export default function ChatRoom() {
     : messages;
 
   const canSend = !loading && (inputText.trim().length > 0 || !!pendingImage);
+
+  if (retiredGroup) return (
+    <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 }}>
+      <Text style={{ color: C.text, fontSize: 18, marginBottom: 16 }}>群聊已下线</Text>
+      <TouchableOpacity onPress={() => router.back()} accessibilityRole="button">
+        <Text style={{ color: C.accent, fontSize: 16 }}>返回</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   if (!ready) return (
     <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -1183,36 +907,32 @@ export default function ChatRoom() {
             <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
               <Text style={s.backText}>‹</Text>
             </TouchableOpacity>
-            <View style={[s.avatarSmall, { borderColor: isGroup ? C.accent2 : C.accent, overflow: 'hidden' }]}>
-              {!isGroup && character?.avatar_url ? (
+            <View style={[s.avatarSmall, { borderColor: C.accent, overflow: 'hidden' }]}>
+              {character?.avatar_url ? (
                 <Image source={{ uri: character.avatar_url }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               ) : (
-                <Text style={s.avatarSmallText}>{isGroup ? '群' : (headerTitle?.[0] || '?')}</Text>
+                <Text style={s.avatarSmallText}>{headerTitle?.[0] || '?'}</Text>
               )}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.headerName} numberOfLines={1}>{headerTitle}</Text>
               {headerSub ? <Text style={s.headerSub} numberOfLines={1}>{headerSub}</Text> : null}
             </View>
-            {/* 电话按钮：仅 gojo 单聊有 */}
-            {!isGroup && chatId === 'gojo' && (
-              <TouchableOpacity onPress={() => setShowCall(true)} style={s.iconBtn}>
+            {chatId === 'gojo' && (
+              <TouchableOpacity onPress={() => router.push('/voice-call')} style={s.iconBtn}>
                 <Text style={s.iconBtnText}>📞</Text>
               </TouchableOpacity>
             )}
-            {/* ★ 日记入口：仅单聊显示。点一下弹"看他的日记 / 写我的日记" */}
-            {!isGroup && (
-              <TouchableOpacity
-                onPress={() => Alert.alert('日记', '要做什么？', [
-                  { text: '📔 看他的日记', onPress: () => router.push(`/diary/${chatId}` as any) },
-                  { text: '🖊 写我的日记', onPress: () => router.push('/diary/mine' as any) },
-                  { text: '取消', style: 'cancel' },
-                ])}
-                style={s.iconBtn}
-              >
-                <Text style={s.iconBtnText}>📔</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              onPress={() => Alert.alert('日记', '要做什么？', [
+                { text: '📔 看他的日记', onPress: () => router.push(`/diary/${chatId}` as any) },
+                { text: '🖊 写我的日记', onPress: () => router.push('/diary/mine' as any) },
+                { text: '取消', style: 'cancel' },
+              ])}
+              style={s.iconBtn}
+            >
+              <Text style={s.iconBtnText}>📔</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPress={toggleSearch} style={s.iconBtn}>
               <Text style={s.iconBtnText}>🔍</Text>
             </TouchableOpacity>
@@ -1249,21 +969,12 @@ export default function ChatRoom() {
         contentContainerStyle={s.chatContent}
         onContentSizeChange={() => { if (!searchMode) scrollRef.current?.scrollToEnd({ animated: true }); }}
       >
-        {/* ★ 群聊：载入更早（聊天记录永久保存在服务器，不占 token） */}
-        {isGroup && hasMore && !searchMode && (
-          <TouchableOpacity style={s.loadMoreBtn} onPress={loadEarlier} disabled={loadingMore}>
-            {loadingMore
-              ? <ActivityIndicator size="small" color={C.accent2 || '#5BC4FF'} />
-              : <Text style={s.loadMoreText}>↑ 载入更早的消息</Text>}
-          </TouchableOpacity>
-        )}
-
         {displayMessages.length === 0 && (
           <View style={s.emptyWrap}>
             {searchMode && searchQuery.trim()
               ? <><Text style={s.emptyEmoji}>🔍</Text><Text style={s.emptyText}>没找到「{searchQuery}」</Text></>
               : <><Text style={s.emptyEmoji}>👋</Text><Text style={s.emptyText}>
-                  {isGroup ? '在群里说点什么吧' : `跟${character?.name || '对方'}说点什么吧`}
+                  {`跟${character?.name || '对方'}说点什么吧`}
                 </Text></>
             }
           </View>
@@ -1317,18 +1028,9 @@ export default function ChatRoom() {
           const isHighlighted = searchMode && searchQuery.trim() &&
             (msg.text.toLowerCase().includes(searchQuery.toLowerCase()) ||
              (msg.subtitle || '').toLowerCase().includes(searchQuery.toLowerCase()));
-          const speakerName = msg.senderName || character?.name || (isGroup ? '?' : (chatId === 'gojo' ? '五条悟' : chatId));
+          const speakerName = msg.senderName || character?.name || (chatId === 'gojo' ? '五条悟' : chatId);
           const speakerInitial = speakerName?.[0] || '?';
-          // ★ 头像图：群聊按 senderId 从成员里找，单聊用角色自己的
-          const avatarUri = isGroup
-            ? (group?.members.find(x => x.id === msg.senderId)?.avatar_url || null)
-            : (character?.avatar_url || null);
-          // ★ 长按头像/名字 → @这个人（仅群聊）
-          const mentionThis = () => {
-            if (isGroup && msg.senderName) {
-              setInputText(prev => prev + '@' + msg.senderName + ' ');
-            }
-          };
+          const avatarUri = character?.avatar_url || null;
 
           return (
             <React.Fragment key={msg.id}>
@@ -1345,21 +1047,17 @@ export default function ChatRoom() {
               )}
             <View style={[s.msgRow, msg.role === 'user' ? s.msgRowUser : s.msgRowGojo]}>
               {msg.role === 'gojo' && (
-                <TouchableOpacity onLongPress={mentionThis} delayLongPress={300} activeOpacity={0.7}>
-                  <View style={[s.msgAvatar, { overflow: 'hidden' }]}>
-                    {avatarUri ? (
-                      <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                    ) : (
-                      <Text style={s.msgAvatarText}>{speakerInitial}</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
+                <View style={[s.msgAvatar, { overflow: 'hidden' }]}>
+                  {avatarUri ? (
+                    <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  ) : (
+                    <Text style={s.msgAvatarText}>{speakerInitial}</Text>
+                  )}
+                </View>
               )}
               <View style={[s.msgMain, msg.role === 'user' && { alignItems: 'flex-end' }]}>
                 {msg.role === 'gojo' && (
-                  <TouchableOpacity onLongPress={mentionThis} delayLongPress={300} activeOpacity={0.7}>
-                    <Text style={s.msgSender}>{speakerName}</Text>
-                  </TouchableOpacity>
+                  <Text style={s.msgSender}>{speakerName}</Text>
                 )}
                 <TouchableOpacity
                   activeOpacity={0.85}
@@ -1403,14 +1101,12 @@ export default function ChatRoom() {
           );
         })}
 
-        {(loading || thinkingName) && (
+        {loading && (
           <View style={s.msgRow}>
             <View style={s.msgAvatar}><Text style={s.msgAvatarText}>…</Text></View>
             <View style={[s.bubble, s.bubbleGojo, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
               <ActivityIndicator size="small" color={C.accent} />
-              <Text style={{ color: C.textMute, fontSize: 13 }}>
-                {thinkingName || (isGroup ? '群里在思考...' : '思考中...')}
-              </Text>
+              <Text style={{ color: C.textMute, fontSize: 13 }}>思考中...</Text>
             </View>
           </View>
         )}
@@ -1433,36 +1129,6 @@ export default function ChatRoom() {
         </View>
       )}
 
-      {/* ★ @成员选择面板：输入框打出"@"时弹出 */}
-      {isGroup && showMention && group && (
-        <View style={s.mentionBar}>
-          <Text style={s.mentionTitle}>@ 谁？</Text>
-          {group.members.map(m => (
-            <TouchableOpacity
-              key={m.id}
-              style={s.mentionItem}
-              onPress={() => {
-                setInputText(prev =>
-                  prev.endsWith('@') ? prev + m.name + ' ' : prev + '@' + m.name + ' ');
-                setShowMention(false);
-              }}
-            >
-              <View style={s.mentionAvatar}>
-                {m.avatar_url ? (
-                  <Image source={{ uri: m.avatar_url }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                ) : (
-                  <Text style={s.mentionAvatarText}>{m.name?.[0] || '?'}</Text>
-                )}
-              </View>
-              <Text style={s.mentionName}>{m.name}</Text>
-            </TouchableOpacity>
-          ))}
-          <TouchableOpacity style={s.mentionItem} onPress={() => setShowMention(false)}>
-            <Text style={[s.mentionName, { color: C.textMute }]}>取消</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
       <View style={[s.inputBar, { marginBottom: Math.max(keyboardHeight, insets.bottom) }]}>
         <TouchableOpacity style={s.attachBtn} onPress={showImagePicker} disabled={loading}>
           <Text style={s.attachBtnText}>📎</Text>
@@ -1471,19 +1137,13 @@ export default function ChatRoom() {
         <TextInput
           style={s.input}
           value={inputText}
-          onChangeText={(t) => {
-            setInputText(t);
-            if (isGroup) {
-              if (t.endsWith('@')) setShowMention(true);
-              else if (showMention) setShowMention(false);
-            }
-          }}
+          onChangeText={setInputText}
           placeholder={
             loading
-              ? (isGroup ? '群里回复中...' : '回复中...')
+              ? '回复中...'
               : (pendingImage
                   ? (pendingImage.isVideo ? '给视频配句话，或直接发送…' : '给图片配句话，或直接发送…')
-                  : (isGroup ? '在群里说点什么...' : '说点什么...'))
+                  : '说点什么...')
           }
           placeholderTextColor={C.textMute}
           multiline
@@ -1524,13 +1184,6 @@ const s = StyleSheet.create({
   searchResultText:{ color: C.textMute, fontSize: 12 },
   chatArea:        { flex: 1, backgroundColor: C.bg },
   chatContent:     { padding: 16, paddingBottom: 8, flexGrow: 1 },
-  loadMoreBtn: {
-    alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 8,
-    borderRadius: 14, borderWidth: 1, borderColor: C.border,
-    backgroundColor: 'rgba(255,255,255,0.04)', marginBottom: 10, minWidth: 130,
-    alignItems: 'center',
-  },
-  loadMoreText: { color: C.textMute, fontSize: 12 },
   emptyWrap:       { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 120 },
   emptyEmoji:      { fontSize: 48, marginBottom: 16 },
   emptyText:       { color: C.textMute, fontSize: 15 },
@@ -1571,14 +1224,6 @@ const s = StyleSheet.create({
 
   attachBtn:       { padding: 8, marginRight: 2 },
   attachBtnText:   { fontSize: 22 },
-
-  // ★ @成员面板
-  mentionBar:        { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.border, paddingVertical: 6, paddingHorizontal: 12 },
-  mentionTitle:      { color: C.textMute, fontSize: 11, marginBottom: 4 },
-  mentionItem:       { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: 10 },
-  mentionAvatar:     { width: 28, height: 28, borderRadius: 14, backgroundColor: C.accentDim, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  mentionAvatarText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  mentionName:       { color: C.text, fontSize: 14 },
 
   inputBar:        { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: C.card, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border, gap: 8 },
   input:           { flex: 1, backgroundColor: C.bg, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, color: C.text, fontSize: 14, maxHeight: 100, borderWidth: 1, borderColor: C.border },

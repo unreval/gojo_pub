@@ -22,12 +22,10 @@ export default function TabLayout() {
       tabBarInactiveTintColor: C.textMute,
       tabBarLabelStyle: { fontSize: 10 },
     }}>
-      <Tabs.Screen name="index"      options={{ title:'首页', tabBarIcon:()=>null, tabBarLabel:'🏠 首页' }}/>
-      <Tabs.Screen name="chat"       options={{ title:'聊天', tabBarIcon:()=>null, tabBarLabel:'💬 聊天' }}/>
-      <Tabs.Screen name="calendar"   options={{ title:'日程', tabBarIcon:()=>null, tabBarLabel:'📅 日程' }}/>
-      <Tabs.Screen name="accounting" options={{ title:'记账', tabBarIcon:()=>null, tabBarLabel:'💰 记账' }}/>
-      <Tabs.Screen name="memory"     options={{ title:'记忆', tabBarIcon:()=>null, tabBarLabel:'🧠 记忆' }}/>
-      <Tabs.Screen name="settings"   options={{ title:'设置', tabBarIcon:()=>null, tabBarLabel:'⚙️ 设置' }}/>
+      <Tabs.Screen name="index"    options={{ title:'首页', tabBarIcon:()=>null, tabBarLabel:'🏠 首页' }}/>
+      <Tabs.Screen name="chat"     options={{ title:'消息', tabBarIcon:()=>null, tabBarLabel:'💬 消息' }}/>
+      <Tabs.Screen name="moments"  options={{ title:'朋友圈', tabBarIcon:()=>null, tabBarLabel:'🌸 朋友圈' }}/>
+      <Tabs.Screen name="settings" options={{ title:'设置', tabBarIcon:()=>null, tabBarLabel:'⚙️ 设置' }}/>
     </Tabs>
   );
 }

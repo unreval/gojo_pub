@@ -123,10 +123,10 @@ test('push register that finishes after a new login unregisters the old token', 
   globalThis.fetch = jest.fn((url: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(url), auth: authOf(init) });
     if (String(url).endsWith('/push/register')) {
-      return new Promise((resolve) => { release = resolve; });
+      return new Promise<{ status: number }>((resolve) => { release = resolve; });
     }
     return Promise.resolve({ status: 200 });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
 
   const pending = syncDevicePush();
   for (let i = 0; i < 20 && calls.length === 0; i += 1) {

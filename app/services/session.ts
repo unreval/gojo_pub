@@ -95,7 +95,7 @@ export function isAuthForm(url: string): boolean {
 }
 
 /** 401 只在「发出时的令牌仍是当前令牌」时退出。登录和注册的 401/409 不算。 */
-export function onUnauthorized(sentToken: string | null, url: string): Promise<void> | void {
+export function onUnauthorized(sentToken: string | null, url: string): Promise<{ serverRevoked: boolean }> | void {
   if (isAuthForm(url)) return;
   if (!sentToken || sentToken !== currentToken()) return;
   return logout();

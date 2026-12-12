@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { C, loadAppConfig, SERVER_URL } from '../constants/theme';
 import { initializeCharacterStorage } from '../services/characterStorage';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
+import { authRedirect } from '../services/routeGuard';
 import { currentToken, restoreSession, sessionEpoch, subscribeSession, syncDevicePush } from '../services/session';
 import { ThemeProvider } from '../theme';
 
@@ -51,9 +52,8 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!ready) return;
-    const onAuth = pathname === '/login' || pathname === '/register';
-    if (!authed && !onAuth) router.replace('/login');
-    if (authed && onAuth) router.replace('/(tabs)');
+    const next = authRedirect(authed, pathname);
+    if (next) router.replace(next);
   }, [ready, authed, pathname, router]);
 
   if (!ready) {
@@ -73,6 +73,17 @@ function RootNavigator() {
         <Stack.Screen name="chat" />
         <Stack.Screen name="diary" />
         <Stack.Screen name="character" />
+        <Stack.Screen name="calendar" />
+        <Stack.Screen name="accounting" />
+        <Stack.Screen name="memory" />
+        <Stack.Screen name="sticky" />
+        <Stack.Screen name="membership" />
+        <Stack.Screen name="model-source" />
+        <Stack.Screen name="sticker" />
+        <Stack.Screen name="chat-background" />
+        <Stack.Screen name="chat-search" />
+        <Stack.Screen name="voice-call" />
+        <Stack.Screen name="video-call" />
       </Stack>
       <StatusBar style="light" />
     </>

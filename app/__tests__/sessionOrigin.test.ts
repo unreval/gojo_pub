@@ -12,7 +12,7 @@ const handlers = () => (
 ).__axiosHandlers?.request || [];
 
 beforeEach(async () => {
-  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as typeof fetch;
+  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as unknown as typeof fetch;
   await logout();
   await SecureStore.deleteItemAsync('gojo_session');
   await AsyncStorage.clear();
@@ -46,7 +46,8 @@ test('production builds reject http and userinfo', () => {
     (globalThis as { __DEV__?: boolean }).__DEV__ = false;
     process.env.EXPO_PUBLIC_ALLOW_HTTP = '1';
     expect(checkServerUrl('http://10.0.0.2:8080')).toBe('http://10.0.0.2:8080');
-    expect(eas.build.production.env?.EXPO_PUBLIC_ALLOW_HTTP).toBeUndefined();
+    const production = eas.build.production as { env?: { EXPO_PUBLIC_ALLOW_HTTP?: string } };
+    expect(production.env?.EXPO_PUBLIC_ALLOW_HTTP).toBeUndefined();
   } finally {
     (globalThis as { __DEV__?: boolean }).__DEV__ = prevDev;
     if (prevHttp === undefined) delete process.env.EXPO_PUBLIC_ALLOW_HTTP;
@@ -97,7 +98,7 @@ test('logout does not delete chat cache', async () => {
     token: 'token-a', id: 'u1', username: 'a', isAdmin: false,
     serverOrigin: 'https://a.example',
   });
-  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as typeof fetch;
+  globalThis.fetch = jest.fn(async () => ({ status: 200 })) as unknown as typeof fetch;
   await logout();
   adoptUser('u1');
   expect(await readScoped('gojo_chat_days')).toBe('keep');
@@ -112,7 +113,7 @@ test('apiFetch does not send the token to another origin or follow redirects', a
   globalThis.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
     calls.push(init || {});
     return { status: 200 } as Response;
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   await apiFetch('https://b.example/file');
   await apiFetch('https://a.example/me');
   expect(calls[0].redirect).toBe('manual');
