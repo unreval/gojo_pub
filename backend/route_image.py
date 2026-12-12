@@ -7,11 +7,8 @@
 ★ 记账升级：LLM 返回 pending_transaction 时,后端只透传给前端(不写库),
   由前端确认卡引导用户核对后再 POST /accounting/records 落库。
 
-★ v3 修图片识别 401 bug:
-  - 删除模块顶层 claude_client 单例(用启动时空 ANTHROPIC_KEY,永远认证失败)
-  - 每次调用时新建 client,从 App settings 动态读 ANTHROPIC_KEY
-  - 保留 anthropic SDK 直调(图片格式必须 Anthropic 格式,不走 ai_client 的 OpenAI 兼容路径)
-  - anthropic SDK 会自动读 ANTHROPIC_BASE_URL 环境变量,支持中转
+★ 看图走当前主模型：Claude 用 Anthropic 图片块，OpenAI 兼容接口转成 image_url。
+  成功的一轮把图片存成文件，chat_messages 只存图片 id。
 """
 import os
 import ai_client
@@ -161,7 +158,30 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     total_days = update_chat_days(user_id)
     short_memories = get_short_memory(user_id, 6, character_id)
 
-    # ── 构造 messages（multimodal）──
+    # 限流和看图判断都在解码、调用模型之前。不能看图时直接 400。
+    limited = rate_limit.reject(rate_limit.CHAT, user_id)
+    if limited:
+        return limited
+    import capabilities
+    if not capabilities.vision_enabled():
+        return JSONResponse({'error': '当前模型不支持看图'}, status_code=400)
+
+    import base64
+    from image_store import normalize_image
+    cleaned = []
+    for img in images:
+        try:
+            raw = base64.b64decode(img['data'], validate=False)
+            blob, media = normalize_image(raw)
+        except Exception:
+            return JSONResponse({'error': '只接受 jpeg、png、webp'}, status_code=400)
+        cleaned.append({
+            'blob': blob,
+            'media_type': media,
+            'data': base64.b64encode(blob).decode('ascii'),
+        })
+
+    # ── 构造 messages（Anthropic 图片块；OpenAI 兼容路径发送前再转成 image_url）──
     messages = [{'role': r, 'content': c} for r, c in short_memories]
 
     user_content = [
@@ -173,7 +193,7 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
                 'data': img['data'],
             }
         }
-        for img in images
+        for img in cleaned
     ]
 
     NO_TEXT_HINT = (
@@ -207,33 +227,31 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     messages.append({'role': 'user', 'content': user_content})
 
     # 用 caption 做背景记忆检索（聊到甜食的照片→召回喜久福那条）
-    limited = rate_limit.reject(rate_limit.CHAT, user_id)
-    if limited:
-        return limited
-    import capabilities
-    if not capabilities.vision_enabled():
-        return JSONResponse({'error': '当前模型不支持看图'}, status_code=400)
     recall_query = user_text if user_text else ''
     try:
         system_blocks = build_system_blocks(user_id, character_id, recall_query)
     except CharacterMissing:
         return JSONResponse({'error': 'not found'}, status_code=404)
 
-    # ── 调用 Claude Vision ──
-    # ★ v3: 每次调用现取 client + model,读 App 里最新配置
-    _client = _get_claude_client()
-    _model = _get_main_model()
+    # 按当前 provider 调模型。claude 走 Anthropic 图片块，OpenAI 兼容走 image_url。
+    provider = (config.get_setting('LLM_PROVIDER') or 'claude').strip().lower()
     result = None
     for attempt in range(5):
         try:
-            response, raw = anthropic_create(
-                _client,
-                model=_model,
-                max_tokens=2048,
-                system=system_blocks,
-                messages=messages,
-            )
-            log_cache_usage(f'image:{character_id}', response)
+            if provider == 'deepseek':
+                raw, _usage = ai_client.chat_main('main', 2048, system_blocks, messages)
+                response = None
+                _model = config.get_setting('DEEPSEEK_MODEL') or 'deepseek'
+            else:
+                response, raw = anthropic_create(
+                    _get_claude_client(),
+                    model=_get_main_model(),
+                    max_tokens=2048,
+                    system=system_blocks,
+                    messages=messages,
+                )
+                _model = _get_main_model()
+                log_cache_usage(f'image:{character_id}', response)
             raw = (raw or '').strip()
             print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {clip(raw)}')
             _visible, parsed, state = ingest_model_output(raw)
@@ -359,6 +377,13 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     # ★ 记账透传（只透传给前端,不写库；前端确认卡引导用户核对账户后 POST /accounting/records）
     pending_tx = _extract_pending_tx(result, user_id)
 
+    from image_store import store_image_turn
+    store_image_turn(
+        user_id, character_id, user_text,
+        [(img['blob'], img['media_type']) for img in cleaned],
+        msgs,
+    )
+
     resp = {'emotion': emotion, 'messages': msgs, 'total_days': total_days}
     if reminder_data:
         resp['reminder'] = reminder_data
@@ -367,3 +392,15 @@ def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     if pending_tx:
         resp['pending_transaction'] = pending_tx
     return JSONResponse(resp)
+
+
+@router.get('/chat/images/{image_id}')
+def chat_image_file(image_id: int, user: auth.User = Depends(auth.current_user)):
+    """只返回当前用户自己角色下的图片。别人的、不存在的，都是 404。"""
+    from fastapi.responses import Response
+    from image_store import read_owned_image
+    found = read_owned_image(image_id, user.id)
+    if not found:
+        return JSONResponse({'error': 'not found'}, status_code=404)
+    body, media = found
+    return Response(content=body, media_type=media)

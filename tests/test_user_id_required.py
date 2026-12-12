@@ -35,6 +35,7 @@ def test_every_user_id_is_required_and_has_no_default(database):
         'proactive_promise': "INSERT INTO proactive_promise (trigger_kind, context) VALUES ('once', 'x')",
         'proactive_msg': "INSERT INTO proactive_msg (jp) VALUES ('x')",
         'chat_messages': "INSERT INTO chat_messages (character_id, role) VALUES ('c', 'user')",
+        'chat_images': "INSERT INTO chat_images (character_id, media_type) VALUES ('c', 'image/png')",
     }
     for table, statement in missing_user.items():
         conn = get_conn()

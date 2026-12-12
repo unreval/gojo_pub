@@ -13,6 +13,7 @@ from db import get_conn
 
 DIRECT_TABLES = (
     'character_memory', 'short_memory', 'long_memory', 'bond_memory', 'chat_messages',
+    'chat_images',
     'char_schedule', 'char_diary', 'diary_visit', 'proactive_promise',
     'proactive_msg', 'rel_state', 'rel_provenance_log', 'rel_declared_stance',
     'rel_boundary_hits', 'rel_repair_log', 'rel_interaction_stats',
@@ -172,37 +173,43 @@ def purge_character(character_id, operation_id, *, lock_timeout_ms=5000):
             if rows:
                 if any(r[0] != character_id for r in rows):
                     raise PurgeBlocked('operation id already belongs to another character')
-                return _receipt(rows[0])
-            present = _preflight(cur)
-            cur.execute('SELECT 1 FROM characters WHERE id=%s', (character_id,))
-            if not cur.fetchone():
-                # Permit deleting old hidden characters only with known owned rows.
-                raise PurgeBlocked('character not found; no deletion performed')
-            counts = {}
+                receipt = _receipt(rows[0])
+            else:
+                present = _preflight(cur)
+                cur.execute('SELECT 1 FROM characters WHERE id=%s', (character_id,))
+                if not cur.fetchone():
+                    # Permit deleting old hidden characters only with known owned rows.
+                    raise PurgeBlocked('character not found; no deletion performed')
+                counts = {}
 
-            def delete(table, predicate, values):
-                cur.execute(sql.SQL('DELETE FROM {} WHERE ').format(sql.Identifier(table)) + sql.SQL(predicate), values)
-                counts[table] = cur.rowcount
+                def delete(table, predicate, values):
+                    cur.execute(sql.SQL('DELETE FROM {} WHERE ').format(sql.Identifier(table)) + sql.SQL(predicate), values)
+                    counts[table] = cur.rowcount
 
-            delete('char_diary_comment', 'diary_id IN (SELECT id FROM char_diary WHERE character_id=%s)', (character_id,))
-            cur.execute('''UPDATE bond_memory SET linked_fact_id=NULL WHERE linked_fact_id IN
-                           (SELECT id FROM long_memory WHERE character_id=%s)''', (character_id,))
-            counts['detached_fact_links'] = cur.rowcount
-            delete('memory_jobs', 'character_id=%s', (character_id,))
-            delete('diary_book', "owner=%s AND owner<>'user'", (character_id,))
-            for table in DIRECT_TABLES:
-                delete(table, 'character_id=%s', (character_id,))
-            if 'gojo_memory' in present and character_id == 'gojo':
-                # Legacy table is by definition exclusively owned by exact ID gojo.
-                cur.execute('SELECT id FROM gojo_memory ORDER BY id')
-                legacy_ids = [row[0] for row in cur.fetchall()]
-                delete('gojo_memory', 'id=ANY(%s)', (legacy_ids,))
-            delete('characters', 'id=%s', (character_id,))
-            cur.execute('''INSERT INTO character_tombstones (character_id, operation_id, counts)
-                           VALUES (%s,%s,%s) RETURNING character_id, operation_id, deleted_at, counts''',
-                        (character_id, operation_id, json.dumps(counts)))
-            receipt = _receipt(cur.fetchone())
-        # Every process checks the committed epoch before reusing a cache.
+                delete('char_diary_comment', 'diary_id IN (SELECT id FROM char_diary WHERE character_id=%s)', (character_id,))
+                cur.execute('''UPDATE bond_memory SET linked_fact_id=NULL WHERE linked_fact_id IN
+                               (SELECT id FROM long_memory WHERE character_id=%s)''', (character_id,))
+                counts['detached_fact_links'] = cur.rowcount
+                delete('memory_jobs', 'character_id=%s', (character_id,))
+                delete('diary_book', "owner=%s AND owner<>'user'", (character_id,))
+                for table in DIRECT_TABLES:
+                    delete(table, 'character_id=%s', (character_id,))
+                if 'gojo_memory' in present and character_id == 'gojo':
+                    # Legacy table is by definition exclusively owned by exact ID gojo.
+                    cur.execute('SELECT id FROM gojo_memory ORDER BY id')
+                    legacy_ids = [row[0] for row in cur.fetchall()]
+                    delete('gojo_memory', 'id=ANY(%s)', (legacy_ids,))
+                delete('characters', 'id=%s', (character_id,))
+                cur.execute('''INSERT INTO character_tombstones (character_id, operation_id, counts)
+                               VALUES (%s,%s,%s) RETURNING character_id, operation_id, deleted_at, counts''',
+                            (character_id, operation_id, json.dumps(counts)))
+                receipt = _receipt(cur.fetchone())
+        # 库提交成功之后再删文件。重复删除也会再清一次，补上上次没删掉的文件。
+        try:
+            from image_store import remove_character_uploads
+            remove_character_uploads(character_id)
+        except Exception as exc:
+            print(f'[character_delete] 图片文件清理失败 {character_id}: {exc}')
         return receipt
     finally:
         conn.close()

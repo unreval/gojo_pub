@@ -92,10 +92,18 @@
     "owner_id",
     "voice_id"
   ],
+  "chat_images": [
+    "character_id",
+    "created_at",
+    "id",
+    "media_type",
+    "user_id"
+  ],
   "chat_messages": [
     "character_id",
     "created_at",
     "id",
+    "image_id",
     "jp",
     "role",
     "user_id",

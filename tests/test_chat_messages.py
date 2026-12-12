@@ -171,3 +171,25 @@ def test_history_is_owned_ordered_and_capped(database, monkeypatch):
     assert len(capped.json()['messages']) == 100
     default = client.get('/chat/messages', params={'character_id': cid, 'limit': 0}, headers=headers)
     assert len(default.json()['messages']) == 50
+    assert 'image_url' not in messages[0]
+
+    seen = []
+    after = 0
+    while True:
+        batch = client.get('/chat/messages', params={
+            'character_id': cid, 'after_id': after, 'limit': 40,
+        }, headers=headers).json()['messages']
+        if not batch:
+            break
+        ids = [item['id'] for item in batch]
+        assert ids == sorted(ids)
+        assert ids[0] > after
+        seen.extend(ids)
+        after = ids[-1]
+        if len(batch) < 40:
+            break
+    expected = [row[0] for row in _q(
+        'SELECT id FROM chat_messages WHERE user_id=%s AND character_id=%s ORDER BY id',
+        (uid, cid), fetch=True)]
+    assert seen == expected
+    assert len(seen) > 100

@@ -246,7 +246,7 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
     payload_messages = []
     if system:
         payload_messages.append({'role': 'system', 'content': flatten_system(system)})
-    payload_messages.extend(_text_only(messages))
+    payload_messages.extend(_for_openai(messages))
 
     payload = {
         'model': model,
@@ -325,7 +325,7 @@ def flatten_system(system):
 
 
 def _text_only(messages):
-    """多模态 content 降级成纯文本（DeepSeek/中转不支持图片输入）。"""
+    """多模态 content 降级成纯文本。不能看图的模型继续走这里。"""
     out = []
     for m in messages:
         c = m.get('content')
@@ -335,6 +335,39 @@ def _text_only(messages):
             c = '\n'.join(t for t in texts if t) or '[图片]'
         out.append({'role': m['role'], 'content': c})
     return out
+
+
+def _with_images(messages):
+    """Anthropic 的 image 块改成 OpenAI 的 image_url（data URL）。"""
+    out = []
+    for m in messages:
+        content = m.get('content')
+        if isinstance(content, list):
+            parts = []
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get('type') == 'text':
+                    parts.append({'type': 'text', 'text': block.get('text') or ''})
+                elif block.get('type') == 'image':
+                    source = block.get('source') or {}
+                    data = source.get('data') or ''
+                    media = source.get('media_type') or 'image/jpeg'
+                    if data:
+                        parts.append({
+                            'type': 'image_url',
+                            'image_url': {'url': f'data:{media};base64,{data}'},
+                        })
+            content = parts or '[图片]'
+        out.append({'role': m.get('role'), 'content': content})
+    return out
+
+
+def _for_openai(messages):
+    import capabilities
+    if capabilities.vision_enabled():
+        return _with_images(messages)
+    return _text_only(messages)
 
 
 def _resolve_main(model):
@@ -403,7 +436,7 @@ def _stream_openai(model, messages, system, max_tokens):
     payload = {
         'model': model,
         'messages': ([{'role': 'system', 'content': flatten_system(system)}] if system else [])
-                    + _text_only(messages),
+                    + _for_openai(messages),
         'max_tokens': max_tokens,
         'stream': True,
     }

@@ -37,6 +37,12 @@ def initialize():
 
 
 @pytest.fixture(autouse=True)
+def _upload_dir(tmp_path, monkeypatch):
+    """图片写到测试临时目录。删角色时不会碰到真实的上传目录。"""
+    monkeypatch.setenv('UPLOAD_DIR', str(tmp_path / 'uploads'))
+
+
+@pytest.fixture(autouse=True)
 def _fresh_rate_limit():
     """每个测试各自从满桶开始。桶是进程内的，不能让上一个测试的登录把下一个挡住。"""
     import rate_limit

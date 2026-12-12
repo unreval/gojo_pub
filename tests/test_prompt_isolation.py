@@ -169,6 +169,10 @@ def test_prompts_do_not_cross_users(database, monkeypatch):
         captured.append(_blob(kwargs.get('system'), kwargs.get('messages')))
         return object(), REPLY
 
+    def fake_main(model, max_tokens, system_blocks, messages):
+        captured.append(_blob(system_blocks, messages))
+        return REPLY, None
+
     def fake_extract(user_id, user_text, assistant_text, character_id='gojo'):
         _q('INSERT INTO long_memory (user_id, character_id, content, category) VALUES (%s,%s,%s,%s)',
            (user_id, character_id, 'job-' + user_id, '其他'))
@@ -184,6 +188,7 @@ def test_prompts_do_not_cross_users(database, monkeypatch):
     monkeypatch.setattr(route_chat, '_stream_json', fake_stream)
     monkeypatch.setattr(route_chat, 'tts_to_b64', lambda *a, **k: '')
     monkeypatch.setattr(route_image, 'anthropic_create', fake_anthropic)
+    monkeypatch.setattr('ai_client.chat_main', fake_main)
     monkeypatch.setattr(route_image, '_get_claude_client', lambda: object())
     import capabilities
     # 测试环境没有 Anthropic key。看图这条路仍要跑，金丝雀才进得了图片 prompt。
@@ -210,7 +215,9 @@ def test_prompts_do_not_cross_users(database, monkeypatch):
 
     def run_chats(headers, character_id, forbidden, required):
         body = {'character_id': character_id, 'text': '你好', 'tts': False, 'user_id': 'someone-else'}
-        image = dict(body, image_base64='aGVsbG8=', media_type='image/jpeg')
+        image = dict(body, image_base64=(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+        ), media_type='image/png')
         proactive = {
             'character_id': character_id, 'task_title': '喝水', 'mode': 'remind',
             'user_id': 'someone-else',

@@ -33,5 +33,6 @@ def call_llm(system_prompt: str, messages: list, max_tokens: int = 1500,
 
 
 def supports_vision() -> bool:
-    """图片聊天只有 Claude 支持"""
-    return _clean('LLM_PROVIDER', 'claude').lower() == 'claude'
+    """和 capabilities.vision_enabled 是同一个判断。"""
+    import capabilities
+    return capabilities.vision_enabled()

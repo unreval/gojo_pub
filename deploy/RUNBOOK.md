@@ -125,7 +125,7 @@ curl https://你的域名/health
 
 ## 6. 备份与恢复
 
-备份脚本是 `deploy/backup.sh`。它从 `deploy/.env` 读 `POSTGRES_USER` 和 `POSTGRES_DB`，把自定义格式的 dump 写到 `deploy/backups/gojo-YYYYmmdd-HHMM.dump`，并删掉 14 天前的 `.dump`。设置了 `COS_BUCKET` 且机器上有 `coscli` 时，会再上传到 `cos://$COS_BUCKET/gojo-backups/`；没有就跳过。
+备份脚本是 `deploy/backup.sh`。它从 `deploy/.env` 读 `POSTGRES_USER` 和 `POSTGRES_DB`，先导出并校验自定义格式的 dump，再从 app 容器的 `UPLOAD_DIR`（默认 `/data/uploads`）取出聊天图片，打成一个 `deploy/backups/gojo-YYYYmmdd-HHMM.tar`。包里是 `gojo.dump` 和 `uploads/`。14 天前的 `.tar` 和旧的 `.dump` 会被删掉。设置了 `COS_BUCKET` 且机器上有 `coscli` 时，会再把这个 tar 上传到 `cos://$COS_BUCKET/gojo-backups/`；没有就跳过。worker 没有挂图片卷，备份只从 app 取。
 
 先建目录，再挂每天凌晨 4 点的 crontab（把路径换成仓库实际位置）：
 
@@ -138,13 +138,16 @@ crontab -e
 0 4 * * * cd /path/to/gojo_pub && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
 ```
 
-每月做一次恢复演练。用一份刚导出的 dump，起一个临时库，对照几张核心表的行数，然后删掉临时容器。`<dump>` 换成 `deploy/backups/` 里的文件名。
+每月做一次恢复演练。用一份刚打好的 tar，起一个临时库，对照几张核心表的行数，并把 `uploads/` 拷回 app 的图片目录，然后删掉临时容器。`<tar>` 换成 `deploy/backups/` 里的文件名。
 
 ```bash
+mkdir -p deploy/backups/restore-drill
+tar -xf deploy/backups/<tar> -C deploy/backups/restore-drill
 docker run -d --name gojo-restore-drill -e POSTGRES_PASSWORD=restore-drill postgres:18-alpine
 docker exec gojo-restore-drill pg_isready -U postgres
-docker cp deploy/backups/<dump> gojo-restore-drill:/tmp/gojo.dump
+docker cp deploy/backups/restore-drill/gojo.dump gojo-restore-drill:/tmp/gojo.dump
 docker exec gojo-restore-drill pg_restore --no-owner --no-acl -U postgres -d postgres /tmp/gojo.dump
+docker compose --project-directory deploy -f deploy/docker-compose.yml cp deploy/backups/restore-drill/uploads/. app:/data/uploads/
 ```
 
 `pg_restore` 碰到无害警告时退出码也可能不是 0。先看输出，再对行数。线上库和临时库各跑一次：
@@ -158,6 +161,7 @@ docker exec gojo-restore-drill psql -U postgres -d postgres -c "SELECT 'characte
 
 ```bash
 docker rm -f gojo-restore-drill
+rm -rf deploy/backups/restore-drill
 ```
 
 ## 7. 升级 Python 依赖

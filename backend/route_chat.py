@@ -629,7 +629,7 @@ def list_chat_messages(character_id: str = '', after_id: int = 0, limit: int = 5
     try:
         cur = conn.cursor()
         cur.execute(
-            '''SELECT id, role, jp, zh, created_at
+            '''SELECT id, role, jp, zh, created_at, image_id
                FROM chat_messages
                WHERE user_id = %s AND character_id = %s AND id > %s
                ORDER BY id ASC
@@ -641,16 +641,19 @@ def list_chat_messages(character_id: str = '', after_id: int = 0, limit: int = 5
         conn.close()
     finally:
         conn.close()
-    return {'messages': [
-        {
+    messages = []
+    for row in rows:
+        item = {
             'id': row[0],
             'role': row[1],
             'jp': row[2],
             'zh': row[3],
             'created_at': row[4].isoformat() if row[4] is not None else None,
         }
-        for row in rows
-    ]}
+        if row[5] is not None:
+            item['image_url'] = f'/chat/images/{row[5]}'
+        messages.append(item)
+    return {'messages': messages}
 
 
 @router.post('/chat/text')

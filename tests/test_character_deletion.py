@@ -47,6 +47,7 @@ def seed_all():
             execute('INSERT INTO proactive_promise (character_id,user_id,trigger_kind,context) VALUES (%s,%s,\'once\',\'private\')',(cid,uid))
             execute('INSERT INTO proactive_msg (character_id,user_id,kind,jp) VALUES (%s,%s,\'test\',\'private\')',(cid,uid))
             execute('INSERT INTO chat_messages (user_id,character_id,role,jp,zh) VALUES (%s,%s,\'assistant\',\'private\',\'private\')',(uid,cid))
+            execute('INSERT INTO chat_images (user_id,character_id,media_type) VALUES (%s,%s,\'image/png\')',(uid,cid))
             execute('INSERT INTO memory_jobs (user_id,character_id,user_text,assistant_text,last_error) VALUES (%s,%s,\'private\',\'reply\',\'error\')',(uid,cid))
             execute('INSERT INTO rel_state (user_id,character_id) VALUES (%s,%s)',(uid,cid))
             execute('INSERT INTO rel_provenance_log (user_id,character_id,state_field) VALUES (%s,%s,\'trust\')',(uid,cid))
@@ -329,6 +330,7 @@ def test_all_background_business_writers_reject_deleted_id(database):
         with pytest.raises(psycopg2.Error):call()
 
 
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
 def test_cache_epoch_invalidates_another_process(database):
     import multiprocessing
     import memory_search as m
@@ -508,3 +510,25 @@ def test_private_extraction_during_delete_writes_nothing(database, monkeypatch):
         release.set()
         running.result(timeout=15)
     assert execute('SELECT count(*) FROM long_memory', fetch=True) == before
+
+
+def test_purge_removes_image_files_after_commit(database, tmp_path):
+    from image_store import upload_root
+    seed_char()
+    image_id = execute(
+        "INSERT INTO chat_images (user_id, character_id, media_type) VALUES ('u1','gojo','image/png') RETURNING id",
+        fetch=True,
+    )[0][0]
+    path = upload_root() / 'gojo' / str(image_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'png-bytes')
+    assert path.is_file()
+    purge()
+    assert not path.exists()
+    assert execute("SELECT count(*) FROM chat_images WHERE character_id='gojo'", fetch=True) == [(0,)]
+    # 提交之后、删文件之前如果进程停了，再删一次会把剩下的文件清掉。
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'left-behind')
+    purge()
+    assert not path.exists()
+    assert tmp_path.joinpath('uploads', 'gojo').exists() is False

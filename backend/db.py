@@ -278,9 +278,19 @@ def init_db():
         role TEXT NOT NULL,
         jp TEXT,
         zh TEXT,
+        image_id BIGINT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now())''')
+        cur.execute('ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_id BIGINT')
         cur.execute('''CREATE INDEX IF NOT EXISTS idx_chat_messages_lookup
                    ON chat_messages (user_id, character_id, id)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS chat_images (
+        id BIGSERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        character_id TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now())''')
+        cur.execute('''CREATE INDEX IF NOT EXISTS idx_chat_images_lookup
+                   ON chat_images (user_id, character_id, id)''')
 
         # ── 老表自动加列(向后兼容)──
         cur.execute("ALTER TABLE short_memory ADD COLUMN IF NOT EXISTS character_id TEXT DEFAULT 'gojo'")

@@ -28,12 +28,20 @@ def check_base_url(url: str) -> str:
     return text
 
 
-def guarded_post(session, url, **kwargs):
-    """出站 POST 不跟随跳转。3xx 当作错误。"""
+def _guarded(session, method, url, **kwargs):
+    """出站请求不跟随跳转。3xx 当作错误。"""
     check_base_url(url)
     kwargs['allow_redirects'] = False
-    response = session.post(url, **kwargs)
+    response = getattr(session, method)(url, **kwargs)
     if 300 <= response.status_code < 400:
         response.close()
         raise RuntimeError(f'拒绝跳转 {response.status_code}')
     return response
+
+
+def guarded_post(session, url, **kwargs):
+    return _guarded(session, 'post', url, **kwargs)
+
+
+def guarded_get(session, url, **kwargs):
+    return _guarded(session, 'get', url, **kwargs)

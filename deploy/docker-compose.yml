@@ -12,6 +12,9 @@ services:
       - .env
     environment:
       RUN_BACKGROUND_JOBS: "0"
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
     restart: unless-stopped
     depends_on:
       db:
@@ -76,6 +79,7 @@ services:
 
 volumes:
   pg_data:
+  uploads:
   caddy_data:
   caddy_config:
 

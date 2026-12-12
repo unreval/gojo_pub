@@ -42,13 +42,22 @@ def test_app_config_is_login_only_and_has_no_secrets(database, monkeypatch):
     assert 'http' not in text
     assert 'claude' not in text
 
+    def official_must_not_list_models(*args, **kwargs):
+        raise AssertionError('官方接口不该查模型列表')
+
+    monkeypatch.setattr('net_guard.guarded_get', official_must_not_list_models)
     _settings(monkeypatch, {
         'LLM_PROVIDER': 'deepseek',
         'ANTHROPIC_KEY': 'sk-test-anthropic-secret',
         'FISH_KEY': '   ',
+        'DEEPSEEK_BASE_URL': 'https://api.deepseek.com',
+        'DEEPSEEK_KEY': 'sk-deepseek-secret',
+        'DEEPSEEK_MODEL': 'deepseek-chat',
     })
     off = client.get('/app/config', headers=headers)
     assert off.json() == {'vision': False, 'tts': False}
+    assert 'sk-deepseek-secret' not in off.text
+    assert 'http' not in off.text
 
     _settings(monkeypatch, {
         'LLM_PROVIDER': 'claude',
@@ -89,8 +98,69 @@ def test_image_rejected_before_model_when_vision_off(database, monkeypatch):
     assert missing_key.status_code == 400
     assert missing_key.json() == {'error': '当前模型不支持看图'}
 
-    _settings(monkeypatch, {'LLM_PROVIDER': 'deepseek', 'ANTHROPIC_KEY': 'sk-test-anthropic-secret'})
+    monkeypatch.setattr('net_guard.guarded_get', forbidden)
+    _settings(monkeypatch, {
+        'LLM_PROVIDER': 'deepseek',
+        'ANTHROPIC_KEY': 'sk-test-anthropic-secret',
+        'DEEPSEEK_BASE_URL': 'https://api.deepseek.com',
+        'DEEPSEEK_KEY': 'sk-deepseek-secret',
+        'DEEPSEEK_MODEL': 'deepseek-chat',
+    })
     other_model = client.post('/chat/image', json=payload, headers=headers)
     assert other_model.status_code == 400
     assert other_model.json() == {'error': '当前模型不支持看图'}
     assert called == []
+
+
+def _models(items):
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {'data': items}
+
+        def close(self):
+            pass
+
+    return Response()
+
+
+def test_openrouter_vision_is_cached_and_failure_is_not(database, monkeypatch):
+    import capabilities
+    from route_config import router
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    token, _uid = _user('cfg_or')
+    headers = {'Authorization': 'Bearer ' + token}
+    calls = {'n': 0, 'fail': True}
+
+    def fake_get(session, url, **kwargs):
+        calls['n'] += 1
+        assert url == 'https://openrouter.ai/api/v1/models'
+        assert kwargs['headers']['Authorization'] == 'Bearer sk-or-test'
+        if calls['fail']:
+            raise RuntimeError('模型列表暂时失败')
+        return _models([
+            {'id': 'test/sees', 'architecture': {'input_modalities': ['text', 'image']}},
+        ])
+
+    capabilities.clear_vision_cache()
+    monkeypatch.setattr('net_guard.guarded_get', fake_get)
+    _settings(monkeypatch, {
+        'LLM_PROVIDER': 'deepseek',
+        'DEEPSEEK_BASE_URL': 'https://openrouter.ai/api/v1',
+        'DEEPSEEK_KEY': 'sk-or-test',
+        'DEEPSEEK_MODEL': 'test/sees',
+    })
+    failed = client.get('/app/config', headers=headers)
+    assert failed.json()['vision'] is False
+    assert 'sk-or-test' not in failed.text
+    assert 'openrouter' not in failed.text
+    calls['fail'] = False
+    recovered = client.get('/app/config', headers=headers)
+    assert recovered.json()['vision'] is True
+    again = client.get('/app/config', headers=headers)
+    assert again.json()['vision'] is True
+    assert calls['n'] == 2
+    capabilities.clear_vision_cache()

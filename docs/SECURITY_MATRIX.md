@@ -45,8 +45,9 @@
 | POST | `/chat/text` | body user_id，缺省 default | 登录 | 请求线程取 user.id；get_owned_character |
 | POST | `/chat/stream` | body user_id，缺省 default | 登录 | SSE。请求线程取出 user.id 再交给工作线程，工作线程不读请求 |
 | POST | `/chat/proactive` | body user_id，缺省 default | 登录 | get_owned_character |
-| POST | `/chat/image` | body user_id，缺省 default | 登录 | get_owned_character；不能看图时在调用模型前返回 400；image_base64 或 images[] 单张或合计超过 6000000 字符返回 413 |
-| GET | `/chat/messages` | query character_id | 登录 | get_owned_character；只返回当前用户该角色的气泡，id 升序，limit 最大 100 |
+| POST | `/chat/image` | body user_id，缺省 default | 登录 | get_owned_character；不能看图时在调用模型前返回 400；只收 jpeg/png/webp，重新编码后存文件；image_base64 或 images[] 单张或合计超过 6000000 字符返回 413 |
+| GET | `/chat/messages` | query character_id、after_id | 登录 | get_owned_character；id 大于 after_id，升序，limit 最大 100。图片消息只给 image_url，不给图片字节 |
+| GET | `/chat/images/{image_id}` | path 图片 id | 登录 | 只返回当前用户自己角色下的文件；别人的或不存在都是 404 |
 | POST | `/tts/resynth` | body 里的角色和文本 | 登录 | get_owned_character |
 | GET | `/rag/status` | 无 | 管理员 | 只返回系统状态和计数，不返回记忆正文 |
 | POST | `/rag/backfill` | 无 | 管理员 | 只返回处理计数，不返回其他用户的正文 |
@@ -159,7 +160,8 @@
 | `proactive_scheduler` | `_speak` 先核对主人，账号停用则跳过，再读该用户该角色的短记忆和羁绊 |
 | `memory_jobs` | 行上有 `user_id` 和 `character_id`。没有去重键，见待决定 10 |
 | `push_notify` | `push_token` 按 `user_id`。发送前 `user_is_active`，停用则不推，令牌行保留。带 `character_id` 时先过删除护栏 |
-| `chat_messages` 拉历史 | `WHERE user_id AND character_id AND id > after_id`，先 `get_owned_character`。不进 prompt、召回或主动消息 |
+| `chat_messages` 拉历史 | `WHERE user_id AND character_id AND id > after_id`，先 `get_owned_character`。图片只返回 `/chat/images/{id}`。不进 prompt、召回或主动消息 |
+| `chat_images` 取文件 | `WHERE id AND user_id`，再 `get_owned_character`。文件在 `UPLOAD_DIR`，按角色目录分开。别人的图片 404。删角色并提交成功后才删文件 |
 
 角色删除后的写入：`extract_and_save_memory`、`generate_char_diary`、`peek_user_diary`、`maybe_write_diary_on_event`、`process_turn`、`_speak` 都在 `@character_work` 里，连接带上 `gojo.source_characters`，墓碑触发器拦住晚到的 INSERT/UPDATE。另有一条测试：删除过程中私人记忆提取任务回来写 `long_memory`，删完后没有新行。
 
@@ -169,6 +171,7 @@
 - `memory_search._CACHE` / `_MATRIX`：按表缓存向量，键只有行 id，装的是最近 `CACHE_MAX` 条。见待决定 7。检索先筛候选再排序，缓存里的别人的向量不会被当成命中文本返回。
 - `user_memory._char_names_cache`：按 `user_id` 分开的角色名，只用作该用户记忆提取的违禁词。
 - `ai_client._clients`：按 key 和 base_url 复用的 HTTP 客户端，不含用户正文。
+- `capabilities._vision_cache`：OpenRouter 模型能不能看图，缓存 24 小时。只有模型 id 和布尔值，没有用户正文，也没有密钥。查不到或请求失败当作不能看图，失败结果不缓存。
 - Anthropic 的 prompt 缓存按内容匹配。不同用户的 system 内容不同，不会串。
 
 ## 待决定（说明没覆盖，或和说明冲突）

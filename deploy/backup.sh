@@ -43,39 +43,49 @@ fi
 
 mkdir -p "$ROOT/deploy/backups"
 STAMP="$(date '+%Y%m%d-%H%M')"
-OUT="$ROOT/deploy/backups/gojo-${STAMP}.dump"
-TMP="${OUT}.tmp"
+OUT="$ROOT/deploy/backups/gojo-${STAMP}.tar"
+TAR_TMP="${OUT}.tmp"
+STAGE="$(mktemp -d "$ROOT/deploy/backups/.stage-${STAMP}.XXXXXX")"
+DUMP="$STAGE/gojo.dump"
+COMPOSE=(docker compose --project-directory deploy -f deploy/docker-compose.yml)
 
 cleanup_tmp() {
   status=$?
+  rm -rf "$STAGE"
   if [[ $status -ne 0 ]]; then
-    rm -f "$TMP"
+    rm -f "$TAR_TMP"
   fi
   return "$status"
 }
 trap cleanup_tmp EXIT
 
 log "开始导出 ${POSTGRES_DB}（用户 ${POSTGRES_USER}）"
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec -T db \
-  pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$TMP"
+"${COMPOSE[@]}" exec -T db \
+  pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$DUMP"
 
 log "检查导出文件大小"
-SIZE="$(wc -c < "$TMP" | tr -d '[:space:]')"
+SIZE="$(wc -c < "$DUMP" | tr -d '[:space:]')"
 if [[ -z "$SIZE" || "$SIZE" -le 0 ]]; then
   log "导出文件大小为 0，失败"
   exit 1
 fi
 
 log "用 pg_restore --list 校验导出文件"
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec -T db \
+"${COMPOSE[@]}" exec -T db \
   sh -c 'cat > /tmp/gojo-backup-validate.dump && pg_restore --list /tmp/gojo-backup-validate.dump >/dev/null; status=$?; rm -f /tmp/gojo-backup-validate.dump; exit $status' \
-  < "$TMP"
+  < "$DUMP"
 
-mv "$TMP" "$OUT"
-log "导出完成 ${OUT}（${SIZE} 字节）"
+UPLOAD_IN_APP="$("${COMPOSE[@]}" exec -T app sh -c 'printf %s "${UPLOAD_DIR:-/data/uploads}"' | tr -d '\r\n')"
+log "打包图片目录 ${UPLOAD_IN_APP}"
+mkdir -p "$STAGE/uploads"
+"${COMPOSE[@]}" exec -T app tar -C "$UPLOAD_IN_APP" -cf - . | tar -C "$STAGE/uploads" -xf -
 
-log "删除 14 天前的 dump"
-find "$ROOT/deploy/backups" -name '*.dump' -type f -mtime +14 -print -delete
+tar -C "$STAGE" -cf "$TAR_TMP" gojo.dump uploads
+mv "$TAR_TMP" "$OUT"
+log "备份完成 ${OUT}（数据库 ${SIZE} 字节）"
+
+log "删除 14 天前的备份"
+find "$ROOT/deploy/backups" \( -name '*.tar' -o -name '*.dump' \) -type f -mtime +14 -print -delete
 
 log "删除 1 天前残留的 tmp"
 find "$ROOT/deploy/backups" -name '*.tmp' -type f -mtime +1 -print -delete

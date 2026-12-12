@@ -31,6 +31,7 @@ def _fill(path):
         'session_id': '1',
         'exception_id': '1',
         'day_off_id': '1',
+        'image_id': '1',
     }
     out = path
     for key, value in values.items():
