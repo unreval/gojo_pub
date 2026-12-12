@@ -3,14 +3,15 @@ import * as Crypto from 'expo-crypto';
 import { api } from '../../services/api';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, {useEffect, useState, useMemo} from 'react';
+import { usePageColors, type PageColors } from '../../theme/pageColors';
 import {
   ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform,
   ScrollView, StatusBar, StyleSheet, Text, TextInput,
   TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, SERVER_URL } from '../../constants/theme';
+import { SERVER_URL } from '../../constants/theme';
 
 interface MemItem {
   id?: number;
@@ -23,6 +24,7 @@ interface MemItem {
 const MEM_CATEGORIES = ['身世', '性格', '关系', '习惯', '经历', '其他'];
 
 export default function CharacterEditScreen() {
+  const { C, s } = usePageStyles();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
@@ -191,7 +193,7 @@ export default function CharacterEditScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <StatusBar barStyle="light-content" backgroundColor={C.card} />
+      <StatusBar barStyle={C.status} backgroundColor={C.card} />
 
       <View style={[s.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
@@ -342,6 +344,7 @@ export default function CharacterEditScreen() {
 function Field({ label, hint, children }: {
   label: string; hint?: string; children: React.ReactNode;
 }) {
+  const { s } = usePageStyles();
   return (
     <View style={{ marginBottom: 16 }}>
       <Text style={s.fieldLabel}>{label}</Text>
@@ -351,7 +354,14 @@ function Field({ label, hint, children }: {
   );
 }
 
-const s = StyleSheet.create({
+function usePageStyles() {
+  const C = usePageColors();
+  const s = useMemo(() => makeStyles(C), [C]);
+  return { C, s };
+}
+
+function makeStyles(C: PageColors) {
+  return StyleSheet.create({
   center: { flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row', alignItems: 'center',
@@ -423,3 +433,4 @@ const s = StyleSheet.create({
   },
   bigSaveText: { color: '#fff', fontSize: 16, fontWeight: '800' },
 });
+}

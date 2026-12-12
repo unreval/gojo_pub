@@ -79,6 +79,9 @@ function RootNavigator() {
         <Stack.Screen name="calendar" />
         <Stack.Screen name="accounting" />
         <Stack.Screen name="memory" />
+        <Stack.Screen name="appearance" />
+        <Stack.Screen name="switch-main" />
+        <Stack.Screen name="admin-settings" />
         <Stack.Screen name="sticky" />
         <Stack.Screen name="membership" />
         <Stack.Screen name="model-source" />
