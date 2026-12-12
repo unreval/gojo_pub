@@ -8,8 +8,21 @@ import { C, loadAppConfig, SERVER_URL } from '../constants/theme';
 import { initializeCharacterStorage } from '../services/characterStorage';
 import { purgeUnscopedPrivateCache } from '../services/legacyCache';
 import { currentToken, restoreSession, sessionEpoch, subscribeSession, syncDevicePush } from '../services/session';
+import { ThemeProvider } from '../theme';
 
 export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <RootNavigator />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function RootNavigator() {
   const router = useRouter();
   const pathname = usePathname();
   const [ready, setReady] = useState(false);
@@ -52,18 +65,16 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <Stack key={String(epoch)} screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="login" />
-          <Stack.Screen name="register" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="chat" />
-          <Stack.Screen name="diary" />
-          <Stack.Screen name="character" />
-        </Stack>
-        <StatusBar style="light" />
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <>
+      <Stack key={String(epoch)} screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="login" />
+        <Stack.Screen name="register" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="chat" />
+        <Stack.Screen name="diary" />
+        <Stack.Screen name="character" />
+      </Stack>
+      <StatusBar style="light" />
+    </>
   );
 }
