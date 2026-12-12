@@ -73,6 +73,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+      - /srv/dreamlight-web:/srv/dreamlight-web:ro
 
 volumes:
   pg_data:
