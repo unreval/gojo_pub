@@ -1,18 +1,26 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet,
-  Text, TextInput, TouchableOpacity, View,
+  KeyboardAvoidingView, Platform, ScrollView, Text, View,
 } from 'react-native';
-import { C, DEFAULT_SERVER_URL, SERVER_URL, checkServerUrl, serverOriginOf, setServerUrl } from '../constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ServerAddress } from '../components/auth/ServerAddress';
+import { AppBackground } from '../components/ui/AppBackground';
+import { Button } from '../components/ui/Button';
+import { GlassCard } from '../components/ui/GlassCard';
+import { TextField } from '../components/ui/TextField';
+import { DEFAULT_SERVER_URL, SERVER_URL, checkServerUrl, setServerUrl } from '../constants/theme';
 import { api } from '../services/api';
-import { purgeUnscopedPrivateCache } from '../services/legacyCache';
-import { adoptSession, syncDevicePush } from '../services/session';
+import { authErrorMessage } from '../services/authError';
+import { signInWithAuthResponse } from '../services/signIn';
+import { space } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors, fonts, type } = useTheme();
   const [server, setServer] = useState(SERVER_URL);
-  const [advanced, setAdvanced] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -22,8 +30,8 @@ export default function LoginScreen() {
     let url = '';
     try {
       url = checkServerUrl(server.trim() || DEFAULT_SERVER_URL);
-    } catch (e: any) {
-      setError(e?.message || '地址不正确');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '地址不正确');
       return;
     }
     setBusy(true);
@@ -34,56 +42,63 @@ export default function LoginScreen() {
         username: username.trim().toLowerCase(),
         password,
       });
-      const user = res.data.user;
-      await adoptSession({
-        token: res.data.token,
-        id: user.id,
-        username: user.username,
-        isAdmin: !!user.is_admin,
-        serverOrigin: serverOriginOf(url),
-      });
-      await purgeUnscopedPrivateCache();
-      await syncDevicePush();
+      await signInWithAuthResponse(url, res.data);
       router.replace('/(tabs)');
-    } catch (e: any) {
-      setError(e?.response?.data?.error || e?.message || '登录失败');
+    } catch (e: unknown) {
+      setError(authErrorMessage(e, url));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Text style={s.title}>登录</Text>
-      <TouchableOpacity onPress={() => setAdvanced(open => !open)}>
-        <Text style={s.advanced}>{advanced ? '收起高级' : '高级'}</Text>
-      </TouchableOpacity>
-      {advanced ? (
-        <TextInput style={s.input} value={server} onChangeText={setServer} placeholder="后端地址 https://..." placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
-      ) : null}
-      <TextInput style={s.input} value={username} onChangeText={setUsername} placeholder="用户名" placeholderTextColor={C.textMute} autoCapitalize="none" autoCorrect={false} />
-      <TextInput style={s.input} value={password} onChangeText={setPassword} placeholder="密码" placeholderTextColor={C.textMute} secureTextEntry autoCapitalize="none" />
-      {error ? <Text style={s.error}>{error}</Text> : null}
-      <TouchableOpacity style={s.button} onPress={submit} disabled={busy}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>登录</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity onPress={() => router.push('/register')}>
-        <Text style={s.link}>没有账号？用邀请码注册</Text>
-      </TouchableOpacity>
-    </KeyboardAvoidingView>
+    <AppBackground>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingTop: Math.max(insets.top, 24) + 48, paddingHorizontal: 24, paddingBottom: insets.bottom + 32, gap: 26 }}
+        >
+          <View style={{ alignItems: 'center', gap: 12 }}>
+            <View style={{
+              width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.line,
+            }}>
+              <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: colors.ink }} />
+            </View>
+            <Text accessibilityRole="header" style={{ fontFamily: fonts.title, fontSize: 26, color: colors.text }}>Dreamlight</Text>
+            <Text style={{ fontSize: 14, color: colors.sub }}>欢迎回来，他在等你</Text>
+          </View>
+
+          <GlassCard style={{ padding: 22, gap: space.lg }}>
+            <TextField
+              label="用户名"
+              value={username}
+              onChangeText={setUsername}
+              placeholder="你的用户名"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <TextField
+              label="密码"
+              value={password}
+              onChangeText={setPassword}
+              placeholder="至少 8 位"
+              secureTextEntry
+              autoCapitalize="none"
+            />
+            <Button label={busy ? '登录中…' : '登录'} variant="ink" onPress={submit} disabled={busy} />
+            <Text style={{ alignSelf: 'center', color: colors.sub, fontSize: type.caption }}>忘记密码？请联系管理员重置</Text>
+          </GlassCard>
+
+          {error ? <Text testID="auth-error" style={{ color: colors.danger, fontSize: type.caption, lineHeight: 18 }}>{error}</Text> : null}
+          <ServerAddress value={server} onChangeText={setServer} />
+
+          <Text style={{ textAlign: 'center', color: colors.sub, fontSize: type.body }}>
+            还没有账号？
+            <Text style={{ color: colors.accent, fontWeight: '500' }} onPress={() => router.push('/register')}>用邀请码注册</Text>
+          </Text>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </AppBackground>
   );
 }
-
-const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: C.bg, justifyContent: 'center', padding: 24 },
-  title: { color: C.text, fontSize: 28, fontWeight: '800', marginBottom: 20 },
-  input: {
-    color: C.text, backgroundColor: C.card, borderColor: C.border, borderWidth: 1,
-    borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, marginBottom: 12,
-  },
-  button: { backgroundColor: C.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 8 },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  error: { color: C.expense, marginBottom: 8 },
-  link: { color: C.accent2, textAlign: 'center', marginTop: 18 },
-  advanced: { color: C.textMute, marginBottom: 12 },
-});

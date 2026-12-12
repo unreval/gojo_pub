@@ -15,9 +15,10 @@ jest.mock('expo-notifications', () => ({
   getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[device]' })),
 }));
 jest.mock('axios', () => {
-  const remember = (kind: string) => (fn: (config: unknown) => unknown) => {
+  const remember = (kind: string) => (...fns: unknown[]) => {
     const bag = ((globalThis as { __axiosHandlers?: Record<string, unknown[]> }).__axiosHandlers ||= {});
-    (bag[kind] ||= []).push(fn);
+    const list = (bag[kind] ||= []);
+    fns.forEach((fn) => { if (typeof fn === 'function') list.push(fn); });
     return 0;
   };
   const api = {

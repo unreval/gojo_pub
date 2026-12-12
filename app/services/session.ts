@@ -16,7 +16,8 @@ export type SessionUser = {
 
 let current: SessionUser | null = null;
 let devicePushToken = '';
-let loggingOut = false;
+/** 正在退出的那一轮 epoch。换了账号就可以再退出一次。 */
+let loggingOutEpoch: number | null = null;
 let epoch = 0;
 let generation = new AbortController();
 const listeners = new Set<() => void>();
@@ -195,12 +196,13 @@ async function forgetStoredSession(startedEpoch: number, token: string) {
 /**
  * 先用退出开始时的令牌吊销服务器会话并解绑推送，再清本地。
  * 网络失败也清本地，但不表示服务器上已经退出。
+ * 同一轮 epoch 里重复点退出只跑一次。换了账号就可以再退出。
  * 途中如果换了新账号（epoch 变了），不能清掉新会话。
  */
 export async function logout(): Promise<{ serverRevoked: boolean }> {
-  if (loggingOut) return { serverRevoked: false };
-  loggingOut = true;
+  if (loggingOutEpoch === epoch) return { serverRevoked: false };
   const startedEpoch = epoch;
+  loggingOutEpoch = startedEpoch;
   const token = current?.token || '';
   const serverOrigin = currentServerOrigin();
   const pushToken = devicePushToken;
@@ -232,7 +234,7 @@ export async function logout(): Promise<{ serverRevoked: boolean }> {
         await forgetStoredSession(startedEpoch, token);
       }
     } finally {
-      loggingOut = false;
+      if (loggingOutEpoch === startedEpoch) loggingOutEpoch = null;
     }
   }
   return { serverRevoked };

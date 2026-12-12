@@ -96,17 +96,13 @@ function legacyScopedKey(name: string) {
   return `u:${FIXED_USER_ID}:${name}`;
 }
 
-/** 第一次读到旧键时迁到当前服务器，避免两台服务器串缓存。 */
+/** 旧键没有服务器，不能认领到当前服务器。读到就删掉。 */
 export async function readScoped(name: string): Promise<string | null> {
   const next = scopedKey(name);
   const found = await AsyncStorage.getItem(next);
-  if (found != null) return found;
   const old = legacyScopedKey(name);
-  const legacy = await AsyncStorage.getItem(old);
-  if (legacy == null) return null;
-  await AsyncStorage.setItem(next, legacy);
-  await AsyncStorage.removeItem(old);
-  return legacy;
+  if (await AsyncStorage.getItem(old) != null) await AsyncStorage.removeItem(old);
+  return found;
 }
 
 export async function writeScoped(name: string, value: string): Promise<void> {

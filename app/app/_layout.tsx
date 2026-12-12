@@ -69,6 +69,8 @@ function RootNavigator() {
       <Stack key={String(epoch)} screenOptions={{ headerShown: false }}>
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
+        <Stack.Screen name="terms" />
+        <Stack.Screen name="privacy" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat" />
         <Stack.Screen name="diary" />
@@ -85,7 +87,7 @@ function RootNavigator() {
         <Stack.Screen name="voice-call" />
         <Stack.Screen name="video-call" />
       </Stack>
-      <StatusBar style="light" />
+      <StatusBar style={pathname === '/login' || pathname === '/register' || pathname === '/terms' || pathname === '/privacy' ? 'dark' : 'light'} />
     </>
   );
 }

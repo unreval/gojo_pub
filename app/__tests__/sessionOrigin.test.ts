@@ -78,14 +78,12 @@ test('a stored session without serverOrigin must log in again', async () => {
 test('same user id on two servers does not share cache', async () => {
   adoptUser('u1');
   await setServerUrl('https://a.example');
-  await AsyncStorage.setItem('u:u1:gojo_chat_days', 'from-old');
-  expect(await readScoped('gojo_chat_days')).toBe('from-old');
-  expect(await AsyncStorage.getItem('u:u1:gojo_chat_days')).toBeNull();
+  await writeScoped('gojo_chat_days', 'from-a');
   await setServerUrl('https://b.example');
   expect(await readScoped('gojo_chat_days')).toBeNull();
   await writeScoped('gojo_chat_days', 'from-b');
   await setServerUrl('https://a.example');
-  expect(await readScoped('gojo_chat_days')).toBe('from-old');
+  expect(await readScoped('gojo_chat_days')).toBe('from-a');
   await setServerUrl('https://b.example');
   expect(await readScoped('gojo_chat_days')).toBe('from-b');
 });

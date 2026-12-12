@@ -5,11 +5,26 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 type Props = TextInputProps & {
   label?: string;
+  hint?: string;
   error?: string;
 };
 
+function EyeIcon({ slashed, color }: { slashed: boolean; color: string }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={styles.eye}
+    >
+      <View style={[styles.eyeOutline, { borderColor: color }]} />
+      <View style={[styles.eyePupil, { backgroundColor: color }]} />
+      {slashed ? <View style={[styles.eyeSlash, { backgroundColor: color }]} /> : null}
+    </View>
+  );
+}
+
 /** secureTextEntry 为真时，右侧可以切换显示 / 隐藏。 */
-export function TextField({ label, error, secureTextEntry = false, style, testID, ...inputProps }: Props) {
+export function TextField({ label, hint, error, secureTextEntry = false, style, testID, ...inputProps }: Props) {
   const { colors, type, reduceTransparency } = useTheme();
   const [visible, setVisible] = useState(false);
   const conceal = secureTextEntry && !visible;
@@ -40,10 +55,11 @@ export function TextField({ label, error, secureTextEntry = false, style, testID
             hitSlop={8}
             style={styles.toggle}
           >
-            <Text style={{ color: colors.sub, fontSize: type.caption }}>{conceal ? '显示' : '隐藏'}</Text>
+            <EyeIcon slashed={!conceal} color={colors.sub} />
           </Pressable>
         ) : null}
       </View>
+      {hint ? <Text style={[styles.hint, { color: colors.sub }]}>{hint}</Text> : null}
       {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
     </View>
   );
@@ -69,5 +85,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     justifyContent: 'center',
   },
+  hint: { marginTop: 6, fontSize: 12, lineHeight: 18 },
   error: { marginTop: 6, fontSize: 12 },
+  eye: { width: 22, height: 16, alignItems: 'center', justifyContent: 'center' },
+  eyeOutline: { width: 20, height: 12, borderRadius: 8, borderWidth: 1.6 },
+  eyePupil: { position: 'absolute', width: 6, height: 6, borderRadius: 3 },
+  eyeSlash: { position: 'absolute', width: 22, height: 1.6, transform: [{ rotate: '-28deg' }] },
 });

@@ -18,14 +18,15 @@ export const api = axios.create({ maxRedirects: 0 });
 
 api.interceptors.request.use((config) => {
   const token = currentToken();
-  (config as { sentToken?: string | null }).sentToken = token;
   const raw = config.url || '';
   const base = (config.baseURL || SERVER_URL || '').replace(/\/+$/, '');
   const full = /^https?:\/\//i.test(raw) ? raw : `${base}${raw.startsWith('/') ? '' : '/'}${raw}`;
   // 写回完整地址，相对路径才会真正打到配置的后端。
   config.url = full;
   config.maxRedirects = 0;
-  if (token && isBackendUrl(full)) {
+  const sendAuth = !!token && isBackendUrl(full);
+  (config as { sentToken?: string | null }).sentToken = sendAuth ? token : null;
+  if (sendAuth) {
     config.headers = config.headers || {};
     (config.headers as { Authorization?: string }).Authorization = `Bearer ${token}`;
   }
@@ -49,9 +50,10 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
   const token = currentToken();
   const headers = new Headers(init.headers || undefined);
-  if (token && isBackendUrl(url)) headers.set('Authorization', `Bearer ${token}`);
+  const sendAuth = !!token && isBackendUrl(url);
+  if (sendAuth) headers.set('Authorization', `Bearer ${token}`);
   const signal = linkSignal(init.signal);
   const response = await fetch(url, { ...init, headers, signal, redirect: 'manual' });
-  if (response.status === 401) void onUnauthorized(token, url);
+  if (response.status === 401) void onUnauthorized(sendAuth ? token : null, url);
   return response;
 }

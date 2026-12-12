@@ -40,11 +40,15 @@ test('logged out visitors cannot open any private page', () => {
   expect(authRedirect(false, '/login')).toBeNull();
   expect(authRedirect(false, '/register')).toBeNull();
   expect(authRedirect(false, '/login/')).toBeNull();
+  expect(authRedirect(false, '/terms')).toBeNull();
+  expect(authRedirect(false, '/privacy')).toBeNull();
 });
 
 test('a logged in visitor is sent home from the auth screens', () => {
   expect(authRedirect(true, '/login')).toBe('/(tabs)');
   expect(authRedirect(true, '/register')).toBe('/(tabs)');
+  expect(authRedirect(true, '/terms')).toBeNull();
+  expect(authRedirect(true, '/privacy')).toBeNull();
   for (const route of PRIVATE) {
     expect(authRedirect(true, route)).toBeNull();
   }
