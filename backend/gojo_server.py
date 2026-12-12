@@ -6,15 +6,17 @@
 """
 import os
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import auth
 import config
 from db import init_db
 from characters import seed_all_characters
 
 # ── 路由 ──
 from route_accounting import router as accounting_router
+from route_auth import router as auth_router
 from route_avatar import router as avatar_router
 from route_character import router as character_router
 from route_character_deletion import router as character_deletion_router
@@ -39,11 +41,26 @@ from route_courses import router as courses_router
 from db_course import init_course_tables
 from relationship_db import init_relationship_tables
 
-app = FastAPI(title='GojoAssistant Simple')
+_docs_on = os.environ.get('ENABLE_DOCS') == '1'
+app = FastAPI(
+    title='GojoAssistant Simple',
+    docs_url='/docs' if _docs_on else None,
+    redoc_url='/redoc' if _docs_on else None,
+    openapi_url='/openapi.json' if _docs_on else None,
+)
+
+
+def _cors_origins():
+    raw = os.environ.get(
+        'CORS_ORIGINS',
+        'https://dreamlightgj.com,https://www.dreamlightgj.com',
+    )
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['*'],
+    allow_origins=_cors_origins(),
     allow_methods=['*'],
     allow_headers=['*'],
 )
@@ -77,14 +94,9 @@ def init_all():
         init_relationship_tables()
         init_memory_jobs_table()
         migrate_two_level()
+        auth.init_auth_tables()
         init_deletion_guards()
         seed_all_characters()
-
-        # ★ 两级召回列迁移（mention_count / linked_fact_id 等,幂等）
-        try:
-            migrate_two_level()
-        except Exception as e:
-            print(f'[startup] 两级召回迁移跳过：{e}')
 
         # RAG（可选，没配就自动退回关键词检索）
         try:
@@ -126,6 +138,8 @@ def start_background_jobs():
 
 @app.on_event('startup')
 async def startup():
+    import anyio
+    anyio.to_thread.current_default_thread_limiter().total_tokens = int(os.environ.get('WEB_THREADS', '100'))
     init_all()
     if config.RUN_BACKGROUND_JOBS == '1':
         start_background_jobs()
@@ -145,26 +159,29 @@ async def startup():
 
 
 # ── 注册路由 ──
-app.include_router(character_router)
+# 永久删除那组接口不套登录：只拿删除凭证的调用还要能用（见权限矩阵「待决定」第 2 条）。
+_login = [Depends(auth.current_user)]
+app.include_router(auth_router)
+app.include_router(character_router, dependencies=_login)
 app.include_router(character_deletion_router)
-app.include_router(avatar_router)
-app.include_router(chat_router)
-app.include_router(image_router)
-app.include_router(tts_router)
-app.include_router(diary_router)
-app.include_router(memory_router)
-app.include_router(tasks_router)
-app.include_router(accounting_router)
-app.include_router(period_router)
-app.include_router(proactive_router)
-app.include_router(stats_router)
-app.include_router(config_router)
-app.include_router(settings_router)
-app.include_router(courses_router)
+app.include_router(avatar_router, dependencies=_login)
+app.include_router(chat_router, dependencies=_login)
+app.include_router(image_router, dependencies=_login)
+app.include_router(tts_router, dependencies=_login)
+app.include_router(diary_router, dependencies=_login)
+app.include_router(memory_router, dependencies=_login)
+app.include_router(tasks_router, dependencies=_login)
+app.include_router(accounting_router, dependencies=_login)
+app.include_router(period_router, dependencies=_login)
+app.include_router(proactive_router, dependencies=_login)
+app.include_router(stats_router, dependencies=_login)
+app.include_router(config_router, dependencies=_login)
+app.include_router(settings_router, dependencies=_login)
+app.include_router(courses_router, dependencies=_login)
 
 @app.get('/health')
 async def health():
-    return {'status': 'ok', 'provider': config.LLM_PROVIDER}
+    return {'ok': True}
 
 
 if __name__ == '__main__':

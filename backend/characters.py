@@ -12,27 +12,8 @@ from db import get_conn
 
 
 def seed_all_characters():
-    """角色现在都在 App 里创建，不再从代码文件夹预置。
-    这里只保证 DB 里至少有一个默认角色，新用户开箱能用。"""
-    import config
-    conn = get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute('SELECT (SELECT COUNT(*) FROM characters) + (SELECT COUNT(*) FROM character_tombstones)')
-        if cur.fetchone()[0] == 0:
-            cur.execute(
-            '''INSERT INTO characters (id, name, name_en, voice_id, core_prompt, greeting)
-               VALUES (%s, %s, %s, %s, %s, %s)''',
-            (config.DEFAULT_CHARACTER_ID, 'AI助手', 'Assistant', '',
-             '你是一个AI助手，性格温和、乐于助人。\n说话风格：简洁自然，像朋友聊天。',
-             '你好，今天想聊什么？')
-        )
-            print(f'[seed] 已创建默认角色 {config.DEFAULT_CHARACTER_ID}（可在 App 里编辑或新建更多）')
-        conn.commit()
-        cur.close()
-        conn.close()
-    finally:
-        conn.close()
+    """不再自动创建角色。每个角色从创建起就有主人，不存在没有 owner_id 的行。"""
+    return
 
 
 # 兼容 gojo_server.py 的旧入口
@@ -59,11 +40,41 @@ def get_character(character_id: str):
         conn.close()
 
 
-def list_characters():
+def get_owned_character(character_id: str, user_id: str):
+    """角色不存在或不属于这个用户，都返回 None。调用方统一回 404。"""
+    if not character_id or not user_id:
+        return None
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT id, name, name_en, avatar_url, voice_id, greeting FROM characters ORDER BY created_at')
+        cur.execute(
+        '''SELECT id, name, name_en, avatar_url, voice_id, core_prompt, greeting,
+                  COALESCE(canon_lock, '')
+           FROM characters WHERE id = %s AND owner_id = %s''',
+        (character_id, user_id))
+        row = cur.fetchone()
+        cur.close(); conn.close()
+        if not row:
+            return None
+        return {'id': row[0], 'name': row[1], 'name_en': row[2],
+            'avatar_url': row[3], 'voice_id': row[4],
+            'core_prompt': row[5], 'greeting': row[6],
+            'canon_lock': row[7] or ''}
+    finally:
+        conn.close()
+
+
+def list_characters(owner_id=None):
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        if owner_id is None:
+            cur.execute('SELECT id, name, name_en, avatar_url, voice_id, greeting FROM characters ORDER BY created_at')
+        else:
+            cur.execute(
+                '''SELECT id, name, name_en, avatar_url, voice_id, greeting
+                   FROM characters WHERE owner_id = %s ORDER BY created_at''',
+                (owner_id,))
         rows = cur.fetchall()
         cur.close(); conn.close()
         return [{'id': r[0], 'name': r[1], 'name_en': r[2], 'avatar_url': r[3],
@@ -120,28 +131,40 @@ def add_character_memory(character_id, content, category='其他', keywords='', 
         conn.close()
 
 
-def update_character_memory(mem_id, fields):
+def update_character_memory(mem_id, fields, user_id):
     cols, vals = [], []
     for k in ['content', 'category', 'keywords', 'importance']:
         if k in fields: cols.append(f'{k} = %s'); vals.append(fields[k])
-    if not cols: return False
-    vals.append(mem_id)
+    if not cols:
+        return None
+    vals.extend([mem_id, user_id])
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE character_memory SET {", ".join(cols)} WHERE id = %s', vals)
+        cur.execute(
+            f'''UPDATE character_memory SET {", ".join(cols)}
+                WHERE id = %s AND character_id IN (
+                    SELECT id FROM characters WHERE owner_id = %s)''',
+            vals)
+        ok = cur.rowcount > 0
         conn.commit(); cur.close(); conn.close()
-        return True
+        return ok
     finally:
         conn.close()
 
 
-def delete_character_memory(mem_id):
+def delete_character_memory(mem_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM character_memory WHERE id = %s', (mem_id,))
+        cur.execute(
+            '''DELETE FROM character_memory
+               WHERE id = %s AND character_id IN (
+                   SELECT id FROM characters WHERE owner_id = %s)''',
+            (mem_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit(); cur.close(); conn.close()
+        return ok
     finally:
         conn.close()
 

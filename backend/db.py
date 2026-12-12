@@ -144,9 +144,12 @@ def init_db():
         voice_id TEXT,
         core_prompt TEXT NOT NULL,
         greeting TEXT,
+        owner_id TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
         cur.execute("ALTER TABLE characters ADD COLUMN IF NOT EXISTS canon_lock TEXT DEFAULT ''")
+        cur.execute('ALTER TABLE characters ADD COLUMN IF NOT EXISTS owner_id TEXT')
+        cur.execute('ALTER TABLE characters ALTER COLUMN owner_id SET NOT NULL')
 
         cur.execute('''CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
@@ -177,7 +180,7 @@ def init_db():
         # ── 短期记忆 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS short_memory (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         character_id TEXT NOT NULL DEFAULT 'gojo',
         role TEXT,
         content TEXT,
@@ -186,7 +189,7 @@ def init_db():
         # ── 用户长期记忆 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS long_memory (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         character_id TEXT NOT NULL DEFAULT 'gojo',
         content TEXT,
         category TEXT,
@@ -202,7 +205,7 @@ def init_db():
         # ── 日程任务 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS tasks (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         title TEXT NOT NULL,
         category TEXT NOT NULL DEFAULT '个人',
         due_date TEXT,
@@ -217,7 +220,7 @@ def init_db():
         # ── ★ 记账·账户 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS accounts (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         name TEXT NOT NULL,
         initial_balance REAL DEFAULT 0,
         icon TEXT DEFAULT '💰',
@@ -228,7 +231,7 @@ def init_db():
         # type: 'in' 收入 / 'out' 支出。转账走 is_transfer=TRUE + transfer_id 配对。
         cur.execute('''CREATE TABLE IF NOT EXISTS accounting_records (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         type TEXT NOT NULL,
         category TEXT DEFAULT '其他',
@@ -275,6 +278,11 @@ def init_db():
         cur.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repeat_type TEXT DEFAULT 'none'")
         cur.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_completed_date TEXT")
         cur.execute("UPDATE long_memory SET content = REPLACE(content, '用户', '她') WHERE content LIKE '用户%'")
+        for table in (
+            'short_memory', 'long_memory', 'tasks', 'accounts', 'accounting_records',
+            'bond_memory', 'char_schedule',
+        ):
+            cur.execute(f'ALTER TABLE {table} ALTER COLUMN user_id DROP DEFAULT')
 
         conn.commit()
         cur.close()

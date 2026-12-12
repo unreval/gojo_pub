@@ -1,20 +1,28 @@
-# tts.py
-"""TTS 合成 + STT 转录（含繁转简）
+"""TTS 合成（Fish Audio）
 
-★ v2：FISH_KEY / FISH_VOICE_ID / GROQ_KEY 改成运行时读 config.get_setting()，
-  这样在 App 设置页里填的 key 立刻生效（原来是模块级静态导入，
-  只认 Zeabur 环境变量，设置页填了也没用）。
+FISH_KEY / FISH_VOICE_ID 运行时读 config.get_setting()，App 设置页改完立刻生效。
+
+★ 并发：以前全局只允许 1 个 TTS 请求在外面跑（所有用户排一个队），
+  一条回复 3 段语音也是一段一段串行合成。现在：
+  - FISH_CONCURRENCY（默认 4）控制全服同时在途的 Fish 请求数，按自己的套餐上限调；
+  - 一条回复的几段语音并行合成（synth_many / submit）。
 """
-import os
-import json
 import base64
-import time
+import os
 import threading
-import requests
-import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import config
-from config import EMOTION_TAGS
+from ai_client import http
+
+
+def max_chars() -> int:
+    try:
+        limit = int(os.environ.get('TTS_MAX_CHARS', '300'))
+    except (TypeError, ValueError):
+        return 300
+    return limit if limit > 0 else 300
 
 
 def _cfg(key: str, fallback: str = '') -> str:
@@ -22,35 +30,6 @@ def _cfg(key: str, fallback: str = '') -> str:
     v = config.get_setting(key)
     v = (v or '').strip()
     return v or fallback
-
-
-# ═══════════════════════════════════════
-#  繁体转简体
-# ═══════════════════════════════════════
-
-def traditional_to_simplified(text: str) -> str:
-    """繁体中文转简体中文"""
-    try:
-        from opencc import OpenCC
-        cc = OpenCC('t2s')
-        return cc.convert(text)
-    except ImportError:
-        # opencc 未安装时，用简单替换处理常见繁体字
-        replacements = {
-            '騙': '骗', '說': '说', '話': '话', '過': '过', '後': '后',
-            '嗎': '吗', '爲': '为', '這': '这', '裡': '里', '點': '点',
-            '問': '问', '時': '时', '書': '书', '開': '开', '關': '关',
-            '還': '还', '對': '对', '從': '从', '個': '个', '們': '们',
-            '愛': '爱', '來': '来', '認': '认', '識': '识', '記': '记',
-            '覺得': '觉得', '應該': '应该', '為什麼': '为什么',
-            '什麼': '什么', '喜歡': '喜欢', '想要': '想要', '不知道': '不知道',
-            '沒關係': '没关系', '沒事': '没事', '對不起': '对不起', '謝謝': '谢谢',
-            '難道': '难道', '總是': '总是', '一直': '一直', '真的': '真的',
-            '腦子': '脑子', '陌生': '陌生', '難過': '难过', '開心': '开心',
-        }
-        for trad, simp in sorted(replacements.items(), key=lambda x: -len(x[0])):
-            text = text.replace(trad, simp)
-        return text
 
 
 # ═══════════════════════════════════════
@@ -127,7 +106,8 @@ def fish_tts(text: str, emotion: str = '平静', voice_id: str = None) -> bytes:
 
     speed, volume = EMOTION_PROSODY.get(emotion, (1.15, 0))
 
-    response = requests.post(
+    from net_guard import guarded_post
+    response = guarded_post(http(),
         'https://api.fish.audio/v1/tts',
         headers={
             'Authorization': f'Bearer {fish_key}',
@@ -152,15 +132,26 @@ def fish_tts(text: str, emotion: str = '平静', voice_id: str = None) -> bytes:
         timeout=60,
     )
     if response.status_code != 200:
-        raise Exception(f'Fish Audio error: {response.status_code} {response.text[:200]}')
+        raise Exception(f'Fish Audio error: {response.status_code}')
     return b''.join(response.iter_content(chunk_size=4096))
 
 
-# ★ 同一时刻只放一个 TTS 请求出门 + 撞 429 自动等待重试
-#   （Fish 低档套餐并发限制很小，群聊多角色说话时容易撞车）
-_TTS_LOCK = threading.Semaphore(1)
+# ★ 全服同时在途的 Fish 请求上限 + 撞 429 自动等待重试
+def _concurrency():
+    try:
+        return max(1, int(os.environ.get('FISH_CONCURRENCY', '4')))
+    except ValueError:
+        return 4
+
+
+_TTS_LOCK = threading.Semaphore(_concurrency())
+_POOL = ThreadPoolExecutor(max_workers=max(8, _concurrency() * 2),
+                           thread_name_prefix='tts')
 
 def tts_to_b64(text: str, emotion: str, voice_id: str = None) -> str:
+    if len(text or '') > max_chars():
+        print(f'[TTS fail] 超过 {max_chars()} 字，未调用 Fish')
+        return ''
     for attempt in range(5):
         try:
             with _TTS_LOCK:
@@ -175,105 +166,17 @@ def tts_to_b64(text: str, emotion: str, voice_id: str = None) -> str:
             if '401' in msg:
                 print(f'[TTS fail] key 无效（401）——请在 App 设置页填写完整的 Fish Key')
                 return ''
-            print(f'[TTS fail] {text[:30]} | {e}')
+            print(f'[TTS fail] {e}')
             return ''
     return ''
 
 
-# ═══════════════════════════════════════
-#  STT: Whisper via Groq（带繁转简）
-# ═══════════════════════════════════════
+def submit(text: str, emotion: str, voice_id: str = None, fn=None):
+    """后台合成一段，返回 Future（结果是 base64 字符串，失败为 ''）。"""
+    return _POOL.submit(fn or tts_to_b64, text, emotion, voice_id)
 
-def transcribe_audio_b64(audio_b64: str) -> dict:
-    """
-    接收 base64 音频，用 Groq Whisper 转文字。
-    返回: {"text": "..."} 或 {"text": "", "filtered": True, "reason": "..."}
-    """
-    groq_key = _cfg('GROQ_KEY') or os.environ.get('GROQ_KEY', '')
-    if not groq_key:
-        print('[transcribe] GROQ_KEY 未配置')
-        return {'text': '', 'error': 'GROQ_KEY not configured'}
 
-    try:
-        from groq import Groq
-
-        client = Groq(api_key=groq_key)
-        audio_bytes = base64.b64decode(audio_b64)
-
-        if len(audio_bytes) < 2000:
-            print(f'[transcribe] 音频太小({len(audio_bytes)}B)，疑似噪音')
-            return {'text': '', 'filtered': True, 'reason': 'audio_too_small'}
-
-        with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
-            f.write(audio_bytes)
-            temp_path = f.name
-
-        try:
-            with open(temp_path, 'rb') as f:
-                transcript = client.audio.transcriptions.create(
-                    model='whisper-large-v3-turbo',
-                    file=f,
-                    language='zh',
-                    response_format='verbose_json',
-                    temperature=0.0,
-                )
-
-            text = transcript.text.strip() if hasattr(transcript, 'text') else str(transcript).strip()
-
-            # ★ 繁转简
-            text = traditional_to_simplified(text)
-
-            # 获取分段置信度
-            segments = getattr(transcript, 'segments', [])
-            avg_confidence = 0
-            if segments:
-                logprobs = []
-                for seg in segments:
-                    if isinstance(seg, dict):
-                        lp = seg.get('avg_logprob')
-                        if lp is not None:
-                            logprobs.append(lp)
-                if logprobs:
-                    avg_confidence = sum(logprobs) / len(logprobs)
-
-            print(f'[transcribe] text="{text}" confidence={avg_confidence:.3f} segs={len(segments)}')
-
-            # 低置信度标记
-            low_confidence = avg_confidence < -1.5 and len(text) < 6
-
-            # 过滤太短的
-            if len(text) < 2:
-                print(f'[transcribe] 太短，丢弃')
-                return {'text': '', 'filtered': True, 'reason': 'too_short'}
-
-            # 噪声常见误识别过滤
-            noise_words = {
-                '谢谢', '感谢', '请', '您好', '你好', '嗯', '啊',
-                '哦', '额', '这', '那', '这个', '那个', '什么',
-                '不知道', '对', '好的',
-            }
-            text_clean = text.strip('。.，,！!？? ')
-
-            if text_clean in noise_words and len(text_clean) <= 2:
-                print(f'[transcribe] 疑似噪声："{text}"')
-                return {'text': '', 'filtered': True, 'reason': 'noise_word'}
-
-            # 重复字符过滤
-            if len(set(text_clean)) <= 2 and len(text_clean) > 3:
-                print(f'[transcribe] 疑似重复噪声："{text}"')
-                return {'text': '', 'filtered': True, 'reason': 'repetitive'}
-
-            if low_confidence:
-                return {'text': text, 'low_confidence': True}
-
-            return {'text': text}
-
-        finally:
-            try:
-                os.unlink(temp_path)
-            except Exception:
-                pass
-
-    except Exception as e:
-        print(f'[transcribe] error: {e}')
-        return {'text': '', 'error': str(e)}
+def synth_many(texts, emotion: str, voice_id: str = None, fn=None):
+    """并行合成多段，按原顺序返回 base64 列表。总耗时≈最慢那一段，而不是加起来。"""
+    futures = [submit(t, emotion, voice_id, fn) for t in texts]
+    return [f.result() for f in futures]

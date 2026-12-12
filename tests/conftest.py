@@ -24,7 +24,7 @@ def initialize():
         ('proactive_msg','init_proactive_table'), ('push_notify','init_push_table'),
         ('route_period','init_period_table'), ('db_course','init_course_tables'),
         ('relationship_db','init_relationship_tables'), ('memory_jobs','init_memory_jobs_table'),
-        ('migrate_two_level_recall','migrate_two_level'),
+        ('migrate_two_level_recall','migrate_two_level'), ('auth','init_auth_tables'),
     ]:
         getattr(importlib.import_module(module), fn)()
     from db import get_conn
@@ -34,6 +34,14 @@ def initialize():
             cur.execute(sql.SQL('ALTER TABLE {} ADD COLUMN IF NOT EXISTS embedding_json TEXT').format(sql.Identifier(table)))
     conn.close()
     init_deletion_guards()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit():
+    """每个测试各自从满桶开始。桶是进程内的，不能让上一个测试的登录把下一个挡住。"""
+    import rate_limit
+    rate_limit.reset()
+    yield
 
 
 @pytest.fixture(scope='session')

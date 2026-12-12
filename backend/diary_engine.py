@@ -9,6 +9,7 @@
 """
 import random
 import config
+from log_text import clip
 from character_lifecycle import character_work
 from datetime import datetime, timedelta
 from config import CN_TZ, DEFAULT_CHARACTER_ID
@@ -30,9 +31,19 @@ def generate_char_diary(character_id, user_id, topic=None):
        自己的日常 / 跟她聊天的感想 / 偶尔想念她。不碰漫画既定剧情。
        topic：若传入（事件驱动），这篇日记就以这件大事为主题来写。
        写完直接存库，返回 (diary_id, content, emotion) 或 None。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过写日记')
+        return None
     try:
         char = get_character(character_id)
-        char_name = char['name'] if char else character_id
+        if not char:
+            print(f'[diary] 角色 {character_id} 不存在，跳过写日记')
+            return None
+        char_name = char['name']
 
         # 素材：最近对话 + 羁绊记忆 + 关于她的事实 + 相处天数
         shorts = get_short_memory(user_id, 8, character_id)
@@ -157,7 +168,7 @@ emotion 从这里选：{'/'.join(EMOTIONS_FOR_DIARY)}'''
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed or not parsed.get('content'):
-            print(f'[diary] {character_id} 写日记解析失败：{raw[:100]}')
+            print(f'[diary] {character_id} 写日记解析失败：{clip(raw)}')
             return None
 
         content = parsed['content'].strip()
@@ -166,7 +177,7 @@ emotion 从这里选：{'/'.join(EMOTIONS_FOR_DIARY)}'''
             emotion = '平静'
 
         diary_id, created_at = db_diary.add_char_diary(character_id, user_id, content, emotion)
-        print(f'[diary] ✅ {character_id} 写了日记 #{diary_id}：{content[:40]}')
+        print(f'[diary] ✅ {character_id} 写了日记 #{diary_id}：{clip(content)}')
 
         # ★ A+C：如果他还没给自己那本日记取过名，第一次写就顺便取一个
         try:
@@ -226,6 +237,13 @@ def peek_user_diary(character_id, user_id, visited_at=None):
        无论看没看到内容，只要发生了"偷看"这个动作，就留访客记号。
        visited_at：排程可传入一个（可能是凌晨的）时间戳，让记号显示成"半夜偷看"。
        返回 (visited, diary_id, unlocked) 或 None（没有可看的）。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过偷看')
+        return None
     try:
         # 只看最近 4 天内、他还没访问过的日记
         since = datetime.now(CN_TZ) - timedelta(days=4)
@@ -336,6 +354,13 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
     让 Haiku 判断这次对话有没有【值得写进日记的大事】；有就以它为主题写一篇。
     有每日上限保护：事件驱动 + 定时驱动，一天加起来最多 2 篇，避免刷屏和烧钱。
     返回 (diary_id, content, emotion) 或 None。"""
+    from ownership import owner_matches
+    if not owner_matches(character_id, user_id):
+        return None
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[diary] 账号已停用，跳过事件日记')
+        return None
     try:
         # 每日上限：今天已经写了 >=2 篇就不再写（含定时那篇）
         today_start = _dt.now(CN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -343,7 +368,10 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
             return None
 
         char = get_character(character_id)
-        char_name = char['name'] if char else character_id
+        if not char:
+            print(f'[diary] 角色 {character_id} 不存在，跳过事件日记')
+            return None
+        char_name = char['name']
 
         judge_prompt = f'''下面是{char_name}和她刚刚的一轮对话。请判断：这轮对话里，有没有出现【值得他写进私人日记的大事】？
 
@@ -376,7 +404,7 @@ def maybe_write_diary_on_event(character_id, user_id, user_text, reply_text):
         if not topic:
             return None
 
-        print(f'[diary] 📌 事件驱动：判定为大事 → {topic[:40]}')
+        print(f'[diary] 📌 事件驱动：判定为大事 → {clip(topic)}')
         return generate_char_diary(character_id, user_id, topic=topic)
 
     except Exception as e:

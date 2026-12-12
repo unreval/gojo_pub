@@ -26,7 +26,7 @@ def init_diary_tables():
         cur.execute('''CREATE TABLE IF NOT EXISTS char_diary (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         emotion TEXT DEFAULT '平静',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
@@ -34,14 +34,14 @@ def init_diary_tables():
         cur.execute('''CREATE TABLE IF NOT EXISTS char_diary_comment (
         id SERIAL PRIMARY KEY,
         diary_id INTEGER NOT NULL,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         discovered BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
 
         cur.execute('''CREATE TABLE IF NOT EXISTS user_diary (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         content TEXT NOT NULL,
         visibility TEXT NOT NULL DEFAULT 'open',
         password TEXT DEFAULT NULL,
@@ -51,7 +51,7 @@ def init_diary_tables():
         id SERIAL PRIMARY KEY,
         diary_id INTEGER NOT NULL,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         unlocked BOOLEAN DEFAULT FALSE,
         reacted BOOLEAN DEFAULT FALSE,
         visited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
@@ -59,12 +59,17 @@ def init_diary_tables():
         # ★ 日记本名字（A+C）。owner='user'=你那本；owner=角色id=他那本。
         cur.execute('''CREATE TABLE IF NOT EXISTS diary_book (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         owner TEXT NOT NULL,
         title TEXT NOT NULL,
         named_by_self BOOLEAN DEFAULT FALSE,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, owner))''')
+
+        for table in (
+            'char_diary', 'char_diary_comment', 'user_diary', 'diary_visit', 'diary_book',
+        ):
+            cur.execute(f'ALTER TABLE {table} ALTER COLUMN user_id DROP DEFAULT')
 
         conn.commit()
         cur.close()
@@ -184,19 +189,29 @@ def count_char_diaries_total(character_id, user_id):
 # ══════════════════════════════════════════════════════════
 
 def add_diary_comment(diary_id, user_id, content):
+    """只给当前用户自己的、而且角色属于他的日记加评论。不属于他则返回 None。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
         '''INSERT INTO char_diary_comment (diary_id, user_id, content)
-           VALUES (%s, %s, %s) RETURNING id, created_at''',
-        (diary_id, user_id, content)
+           SELECT d.id, %s, %s
+           FROM char_diary d
+           JOIN characters c ON c.id = d.character_id AND c.owner_id = %s
+           WHERE d.id = %s AND d.user_id = %s
+           RETURNING id, created_at''',
+        (user_id, content, user_id, diary_id, user_id)
     )
-        new_id, created_at = cur.fetchone()
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return None
         conn.commit()
         cur.close()
         conn.close()
-        return new_id, created_at
+        return row[0], row[1]
     finally:
         conn.close()
 
@@ -321,11 +336,16 @@ def delete_user_diary(diary_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM diary_visit WHERE diary_id = %s', (diary_id,))
+        cur.execute(
+            '''DELETE FROM diary_visit
+               WHERE diary_id IN (SELECT id FROM user_diary WHERE id = %s AND user_id = %s)''',
+            (diary_id, user_id))
         cur.execute('DELETE FROM user_diary WHERE id = %s AND user_id = %s', (diary_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 

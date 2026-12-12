@@ -1,6 +1,7 @@
 import { Scope, captureWriteScope, scopeKey, messageKey, audioDirectory, proactiveKey, migrateLegacy, guardedWrite, writeMessages, setUnread, isBlocked, subscribeDeletion, ensureAudioDirectory, writeAudioFile, clearAudioDirectory } from '../../services/characterStorage';
+import { sessionEpoch, subscribeSessionEnd } from '../../services/session';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { api } from '../../services/api';
 import { Audio } from 'expo-av';
 import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -27,7 +28,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
 import PendingTransactionCard, { Account as AcctType } from '../../components/PendingTransactionCard'; // ★ 记账确认卡
-import { C, SERVER_URL, nowTime, FIXED_USER_ID } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId, nowTime, readScoped, writeScoped } from '../../constants/theme';
 import type { Message } from '../../types/message';
 
 Notifications.setNotificationHandler({
@@ -118,11 +119,12 @@ export default function ChatRoom() {
   const groupId = isGroup ? Number(chatId.replace('group_', '')) : null;
 
   // Capture server/user at mount: an old request must not follow settings changes.
-  const scope = React.useMemo<Scope>(() => captureWriteScope({ server: SERVER_URL, user: FIXED_USER_ID, id: chatId }), [chatId]);
+  const epochAtMount = React.useRef(sessionEpoch());
+  const scope = React.useMemo<Scope>(() => captureWriteScope({ server: SERVER_URL, user: activeUserId(), id: chatId }), [chatId]);
   const STORAGE_KEY = messageKey(scope);
   const AUDIO_DIR = audioDirectory(scope);
   const PROACTIVE_KEY = proactiveKey(scope);
-  const alive = () => !isBlocked(scope);
+  const alive = () => !isBlocked(scope) && sessionEpoch() === epochAtMount.current;
 
   // 标题区数据
   const [character, setCharacter] = useState<Character | null>(null);
@@ -156,6 +158,13 @@ export default function ChatRoom() {
   const [loadingMore, setLoadingMore] = useState(false);
   const messagesRef = useRef<Message[]>([]);  // ★ 消息镜像（离开后仍能落盘）
   const lastSentRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });  // ★ 防抖：挡网络卡顿导致的重复发送
+
+  useEffect(() => subscribeSessionEnd(() => {
+    focusedRef.current = false;
+    interactionActiveRef.current = false;
+    currentSoundRef.current?.unloadAsync().catch(() => {});
+    currentSoundRef.current = null;
+  }), []);
 
   useEffect(() => subscribeDeletion(deleted => {
     if (deleted.server !== scope.server || deleted.id !== scope.id) return;
@@ -213,7 +222,7 @@ export default function ChatRoom() {
         // 拉对话对象详情
         if (isGroup && groupId != null) {
           try {
-            const res = await axios.get(`${scope.server}/group/${groupId}`);
+            const res = await api.get(`${scope.server}/group/${groupId}`);
             setGroup({
               id: res.data.id,
               name: res.data.name,
@@ -237,7 +246,7 @@ export default function ChatRoom() {
             setHasMore(!!res.data.has_more);   // ★ 还有更早的消息可往前翻
             // ★ 进群即已读：记录当前消息总数，列表页据此算未读红点
             try {
-              await AsyncStorage.setItem(
+              await writeScoped(
                 `group_read_count_${groupId}`,
                 String(res.data.msg_count ?? serverMsgs.length)
               );
@@ -245,12 +254,12 @@ export default function ChatRoom() {
           } catch (e) { console.warn('load group error', e); }
         } else {
           try {
-            const res = await axios.get(`${scope.server}/characters/${chatId}`);
+            const res = await api.get(`${scope.server}/characters/${chatId}`);
             setCharacter(res.data);
           } catch (e) { console.warn('load character error', e); }
           // ★ 记账账户列表:提前拉,渲染前 accounts 就已就绪(旧的 pending 卡也能立刻可用)
           try {
-            const accRes = await axios.get(`${scope.server}/accounts?user_id=${scope.user}`);
+            const accRes = await api.get(`${scope.server}/accounts?user_id=${scope.user}`);
             setAccounts(accRes.data?.accounts || []);
           } catch (e) { console.warn('load accounts error', e); }
           const saved = await AsyncStorage.getItem(STORAGE_KEY);
@@ -305,9 +314,9 @@ export default function ChatRoom() {
   const bumpRead = async (delta: number) => {
     if (!isGroup || groupId == null) return;
     try {
-      const k = `group_read_count_${groupId}`;
-      const v = parseInt((await AsyncStorage.getItem(k)) || '0', 10);
-      await AsyncStorage.setItem(k, String(v + delta));
+      const name = `group_read_count_${groupId}`;
+      const v = parseInt((await readScoped(name)) || '0', 10);
+      await writeScoped(name, String(v + delta));
     } catch {}
   };
 
@@ -328,7 +337,7 @@ export default function ChatRoom() {
   // ★ 记账账户列表:进入/切回本页都刷新一次(别的 tab 加了账户,回来立刻能用)
   useFocusEffect(useCallback(() => {
     if (isGroup) return;
-    axios.get(`${scope.server}/accounts?user_id=${scope.user}`)
+    api.get(`${scope.server}/accounts?user_id=${scope.user}`)
       .then(r => setAccounts(r.data?.accounts || []))
       .catch(() => {});
   }, [isGroup]));
@@ -355,7 +364,7 @@ export default function ChatRoom() {
     if (loading || checkingProactiveRef.current) return;
     checkingProactiveRef.current = true;
     try {
-      const res = await axios.get(`${scope.server}/tasks?user_id=${scope.user}`);
+      const res = await api.get(`${scope.server}/tasks?user_id=${scope.user}`);
       const tasks = res.data?.tasks || [];
       const stateRaw = await AsyncStorage.getItem(PROACTIVE_KEY);
       const state: Record<string, { reminded?: boolean; askedOverdue?: boolean }> =
@@ -397,7 +406,7 @@ export default function ChatRoom() {
   const sendProactive = async (taskTitle: string, mode: 'remind' | 'overdue') => {
     if (!alive()) return;
     try {
-      const res = await axios.post(`${scope.server}/chat/proactive`, {
+      const res = await api.post(`${scope.server}/chat/proactive`, {
         user_id: scope.user, character_id: chatId, task_title: taskTitle, mode,
       });
       const segments: Segment[] = res.data?.messages || [];
@@ -430,7 +439,7 @@ export default function ChatRoom() {
     if (!beforeId) return;
     try {
       setLoadingMore(true);
-      const res = await axios.get(`${scope.server}/group/${groupId}/history`, {
+      const res = await api.get(`${scope.server}/group/${groupId}/history`, {
         params: { before_id: beforeId, limit: 30 },
       });
       const older: Message[] = (res.data?.messages || []).map((m: any) => ({
@@ -469,7 +478,7 @@ export default function ChatRoom() {
 
     try {
       setResynthing(msgId);
-      const res = await axios.post(`${scope.server}/tts/resynth`, {
+      const res = await api.post(`${scope.server}/tts/resynth`, {
         text: msg.text, character_id: speakerId,
       }, { timeout: 30000 });
       const b64 = res.data?.audio_b64;
@@ -559,7 +568,7 @@ export default function ChatRoom() {
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: triggerDate } as any,
       }));
       if (reminder.task_id && notifId) {
-        await axios.put(`${scope.server}/tasks/${reminder.task_id}`, { notification_id: notifId }).catch(() => {});
+        await api.put(`${scope.server}/tasks/${reminder.task_id}`, { notification_id: notifId }).catch(() => {});
       }
       if (alive()) await setSystemAlarm(reminder);
     } catch (e) { console.warn('reminder error', e); }
@@ -616,7 +625,7 @@ export default function ChatRoom() {
       writeMessages(scope, JSON.stringify(messagesRef.current)).catch(() => {});
     }
     // 顺手刷账户列表,确认卡上的余额是最新的
-    axios.get(`${scope.server}/accounts?user_id=${scope.user}`)
+    api.get(`${scope.server}/accounts?user_id=${scope.user}`)
       .then(r => setAccounts(r.data?.accounts || []))
       .catch(() => {});
   };
@@ -627,7 +636,7 @@ export default function ChatRoom() {
     if (!alive()) return;
     if (isGroup) return;
     try {
-      const res = await axios.get(`${scope.server}/proactive/pending`, {
+      const res = await api.get(`${scope.server}/proactive/pending`, {
         params: { user_id: scope.user, character_id: chatId },
         timeout: 10000,
       });
@@ -676,7 +685,7 @@ export default function ChatRoom() {
 
       // 标记已读(失败也不管,反正下次进来还会拉,是幂等的)
       if (readIds.length > 0) {
-        axios.post(`${scope.server}/proactive/read`, { msg_ids: readIds }).catch(() => {});
+        api.post(`${scope.server}/proactive/read`, { msg_ids: readIds }).catch(() => {});
       }
     } catch (e: any) {
       console.warn('fetchPendingProactive', e?.message);
@@ -849,7 +858,7 @@ export default function ChatRoom() {
     while (interactionActiveRef.current && turns < 8) {
       setThinkingName('有人想接话...');
       try {
-        const contRes = await axios.post(`${scope.server}/group/chat/continue`, {
+        const contRes = await api.post(`${scope.server}/group/chat/continue`, {
           group_id: groupId, turns_used: turns, user_text: originalText,
         }, { timeout: 30000 });
 
@@ -903,7 +912,7 @@ export default function ChatRoom() {
           return;
         }
         // ★ 群聊发图:第一波(不互动)
-        const res = await axios.post(`${scope.server}/group/chat`, {
+        const res = await api.post(`${scope.server}/group/chat`, {
           group_id: groupId,
           text: caption,
           user_id: scope.user,
@@ -942,7 +951,7 @@ export default function ChatRoom() {
           payload.image_base64 = base64;
           payload.media_type = mediaType;
         }
-        const res = await axios.post(`${scope.server}/chat/image`, payload,
+        const res = await api.post(`${scope.server}/chat/image`, payload,
           { timeout: video ? 90000 : 60000 });
         await processResponseExtras(res.data);
         const segments: Segment[] = res.data?.messages || [];
@@ -994,7 +1003,7 @@ export default function ChatRoom() {
           }
         }
         // ★ 第一波:只拿直接回复,不做互动循环
-        const res = await axios.post(`${scope.server}/group/chat`, {
+        const res = await api.post(`${scope.server}/group/chat`, {
           group_id: groupId,
           text,
           user_id: scope.user,
@@ -1021,7 +1030,7 @@ export default function ChatRoom() {
         }
         return; // ← 不走 finally 的 setLoading(false),因为已经手动设了
       } else {
-        const res = await axios.post(`${scope.server}/chat/text`, {
+        const res = await api.post(`${scope.server}/chat/text`, {
           text, user_id: scope.user, character_id: chatId,
         });
         await processResponseExtras(res.data);
@@ -1073,8 +1082,8 @@ export default function ChatRoom() {
           try { await clearAudioDirectory(scope); } catch {}
           // ★ 群聊以服务器为准：不清服务器的话，一进群又全回来了
           if (isGroup && groupId != null) {
-            try { await axios.delete(`${scope.server}/group/${groupId}/messages`); } catch {}
-            try { await AsyncStorage.setItem(`group_read_count_${groupId}`, '0'); } catch {}
+            try { await api.delete(`${scope.server}/group/${groupId}/messages`); } catch {}
+            try { await writeScoped(`group_read_count_${groupId}`, '0'); } catch {}
           }
         }
       },
@@ -1281,7 +1290,7 @@ export default function ChatRoom() {
                 )}
                 <View style={{ marginBottom: 12 }}>
                   <PendingTransactionCard
-                    userId={FIXED_USER_ID}
+                    userId={activeUserId()}
                     transaction={msg.pendingTx}
                     accounts={accounts}
                     initialStatus={msg.pendingStatus || 'pending'}
@@ -1292,7 +1301,7 @@ export default function ChatRoom() {
                     }}
                     onSaved={() => {
                       // 记账成功后刷余额,让下条卡的账户余额是最新的
-                      axios.get(`${scope.server}/accounts?user_id=${scope.user}`)
+                      api.get(`${scope.server}/accounts?user_id=${scope.user}`)
                         .then(r => setAccounts(r.data?.accounts || []))
                         .catch(() => {});
                     }}

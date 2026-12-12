@@ -20,7 +20,7 @@ def init_proactive_table():
         cur.execute('''CREATE TABLE IF NOT EXISTS proactive_msg (
         id SERIAL PRIMARY KEY,
         character_id TEXT NOT NULL DEFAULT 'gojo',
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         kind TEXT NOT NULL DEFAULT 'report',
         jp TEXT NOT NULL,
         zh TEXT DEFAULT '',
@@ -28,6 +28,7 @@ def init_proactive_table():
         audio_b64 TEXT DEFAULT '',
         is_read BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+        cur.execute('ALTER TABLE proactive_msg ALTER COLUMN user_id DROP DEFAULT')
         conn.commit()
         cur.close()
         conn.close()
@@ -93,16 +94,20 @@ def get_pending(user_id, character_id=None):
         conn.close()
 
 
-def mark_read(msg_ids):
+def mark_read(msg_ids, user_id):
     if not msg_ids:
-        return
+        return 0
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s)', (list(msg_ids),))
+        cur.execute(
+            'UPDATE proactive_msg SET is_read=TRUE WHERE id = ANY(%s) AND user_id = %s',
+            (list(msg_ids), user_id))
+        count = cur.rowcount
         conn.commit()
         cur.close()
         conn.close()
+        return count
     finally:
         conn.close()
 

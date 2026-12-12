@@ -32,7 +32,7 @@ def init_course_tables():
         # ── 课程本身 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS courses (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         name TEXT NOT NULL,
         teacher TEXT DEFAULT '',
         location TEXT DEFAULT '',
@@ -74,12 +74,14 @@ def init_course_tables():
         # ── ★ 全部放假 · 独立表 ──
         cur.execute('''CREATE TABLE IF NOT EXISTS course_day_off (
         id SERIAL PRIMARY KEY,
-        user_id TEXT NOT NULL DEFAULT 'default',
+        user_id TEXT NOT NULL,
         off_date DATE NOT NULL,
         note TEXT DEFAULT '',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (user_id, off_date))''')
         cur.execute('CREATE INDEX IF NOT EXISTS idx_course_day_off_user ON course_day_off(user_id, off_date)')
+        for table in ('courses', 'course_day_off'):
+            cur.execute(f'ALTER TABLE {table} ALTER COLUMN user_id DROP DEFAULT')
 
         conn.commit()
         cur.close()

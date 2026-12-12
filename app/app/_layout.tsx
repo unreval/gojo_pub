@@ -1,24 +1,47 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { C, loadAppConfig, SERVER_URL } from '../constants/theme';
 import { initializeCharacterStorage } from '../services/characterStorage';
-import { C, loadAppConfig, SERVER_URL, FIXED_USER_ID } from '../constants/theme';
+import { purgeUnscopedPrivateCache } from '../services/legacyCache';
+import { currentToken, restoreSession, sessionEpoch, subscribeSession, syncDevicePush } from '../services/session';
 
 export default function RootLayout() {
+  const router = useRouter();
+  const pathname = usePathname();
   const [ready, setReady] = useState(false);
+  const [authed, setAuthed] = useState(false);
+  const [epoch, setEpoch] = useState(0);
 
-  // ★ 先把 SERVER_URL / FIXED_USER_ID 读出来，再渲染页面
-  //   否则首屏请求会用默认值，用户改了地址也不生效
   useEffect(() => {
+    const stop = subscribeSession(() => {
+      setAuthed(!!currentToken());
+      setEpoch(sessionEpoch());
+    });
     (async () => {
       await loadAppConfig();
-      await initializeCharacterStorage(SERVER_URL, FIXED_USER_ID);
+      const session = await restoreSession();
+      if (session) {
+        await purgeUnscopedPrivateCache();
+        await syncDevicePush();
+      }
+      await initializeCharacterStorage(SERVER_URL, session?.id || '');
+      setAuthed(!!session);
+      setEpoch(sessionEpoch());
       setReady(true);
     })();
+    return stop;
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const onAuth = pathname === '/login' || pathname === '/register';
+    if (!authed && !onAuth) router.replace('/login');
+    if (authed && onAuth) router.replace('/(tabs)');
+  }, [ready, authed, pathname, router]);
 
   if (!ready) {
     return (
@@ -31,7 +54,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack key={String(epoch)} screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="login" />
+          <Stack.Screen name="register" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="chat" />
           <Stack.Screen name="diary" />

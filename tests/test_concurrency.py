@@ -22,15 +22,21 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
     conn = get_conn()
     try:
         cur = conn.cursor()
+        import auth
+        reg = auth.register(auth.create_invite(1, 2, 't'), 'conc_user', 'password12')
+        token = reg['token']
+        uid = reg['user']['id']
         cur.execute(
-            """INSERT INTO characters (id, name, core_prompt)
-               VALUES ('default', '助手', 'test')
-               ON CONFLICT (id) DO NOTHING"""
+            """INSERT INTO characters (id, name, core_prompt, owner_id)
+               VALUES ('default', '助手', 'test', %s)
+               ON CONFLICT (id) DO NOTHING""",
+            (uid,)
         )
         cur.execute(
             """INSERT INTO user_stats (user_id, first_chat_date, last_chat_date, total_days)
-               VALUES ('u-conc', '2026-12-04', '2026-12-04', 1)
-               ON CONFLICT (user_id) DO NOTHING"""
+               VALUES (%s, '2026-12-04', '2026-12-04', 1)
+               ON CONFLICT (user_id) DO NOTHING""",
+            (uid,)
         )
         conn.commit()
     finally:
@@ -51,14 +57,15 @@ def test_five_chat_text_requests_overlap(database, monkeypatch):
 
     app = FastAPI()
     app.include_router(route_chat.router)
-    payload = {'text': 'hello', 'user_id': 'u-conc', 'character_id': 'default'}
+    payload = {'text': 'hello', 'user_id': 'someone-else', 'character_id': 'default'}
+    headers = {'Authorization': 'Bearer ' + token}
 
     async def fire():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
             started = time.perf_counter()
             responses = await asyncio.gather(*[
-                client.post('/chat/text', json=payload) for _ in range(5)
+                client.post('/chat/text', json=payload, headers=headers) for _ in range(5)
             ])
             return time.perf_counter() - started, responses
 

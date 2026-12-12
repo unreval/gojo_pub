@@ -27,11 +27,54 @@
   - 其他 → OpenAI 兼容
 """
 import json
-import requests
+import threading
+
 import anthropic
+import requests
+from requests.adapters import HTTPAdapter
+
 import config
+from log_text import clip
+from net_guard import check_base_url, guarded_post
 
 DEFAULT_DEEPSEEK_BASE = 'https://api.deepseek.com'
+TIMEOUT = 60
+
+# ── 共享连接 ──
+# 以前每次调用都新建 client / 新开 TCP+TLS，单这一步每次要多花 100~300ms。
+# 现在按 (key, base_url) 缓存 Anthropic client，HTTP 请求统一走一个连接池。
+_http = requests.Session()
+_http.mount('https://', HTTPAdapter(pool_connections=16, pool_maxsize=64))
+_http.mount('http://', HTTPAdapter(pool_connections=16, pool_maxsize=64))
+_clients = {}
+_clients_lock = threading.Lock()
+
+
+def http():
+    """所有出站 HTTP（中转 / DeepSeek / Fish / embedding）共用的连接池。"""
+    return _http
+
+
+def anthropic_client(api_key, base_url=None):
+    target = (base_url or 'https://api.anthropic.com').strip()
+    check_base_url(target)
+    key = (api_key, target)
+    client = _clients.get(key)
+    if client is None:
+        with _clients_lock:
+            client = _clients.get(key)
+            if client is None:
+                import httpx2
+                kwargs = {
+                    'api_key': api_key,
+                    'timeout': TIMEOUT,
+                    'http_client': httpx2.Client(follow_redirects=False, timeout=TIMEOUT),
+                }
+                if base_url:
+                    kwargs['base_url'] = target
+                client = anthropic.Anthropic(**kwargs)
+                _clients[key] = client
+    return client
 
 
 def extract_text(resp) -> str:
@@ -172,7 +215,7 @@ def _call_anthropic(model, messages, system, max_tokens, temperature):
     api_key = _clean('ANTHROPIC_KEY')
     if not api_key:
         raise RuntimeError('ANTHROPIC_KEY 未配置,无法调用 Claude')
-    client = anthropic.Anthropic(api_key=api_key, timeout=60)
+    client = anthropic_client(api_key)
     kwargs = {
         'model': model,
         'max_tokens': max_tokens,
@@ -198,13 +241,12 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
 
     # ★ base_url 必须带协议
     base_url = _clean('DEEPSEEK_BASE_URL', DEFAULT_DEEPSEEK_BASE)
-    if not base_url.startswith('http'):
-        base_url = DEFAULT_DEEPSEEK_BASE
+    check_base_url(base_url)
 
     payload_messages = []
     if system:
-        payload_messages.append({'role': 'system', 'content': system})
-    payload_messages.extend(messages)
+        payload_messages.append({'role': 'system', 'content': flatten_system(system)})
+    payload_messages.extend(_text_only(messages))
 
     payload = {
         'model': model,
@@ -225,11 +267,11 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
         'Content-Type': 'application/json',
     }
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=60)
+        resp = guarded_post(_http, url, headers=headers, json=payload, timeout=TIMEOUT)
         if (resp.status_code == 400 and payload.get('thinking')
                 and 'thinking' in (resp.text or '').lower()):
             payload.pop('thinking', None)
-            resp = requests.post(url, headers=headers, json=payload, timeout=60)
+            resp = guarded_post(_http, url, headers=headers, json=payload, timeout=TIMEOUT)
     except requests.RequestException as e:
         raise RuntimeError(f'DeepSeek 网络异常: {e}')
 
@@ -238,10 +280,10 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
     if resp.status_code != 200 or not body or body[0] not in '{[':
         print(f'[ai_client] ⚠️ 异常响应 model={model} url={base_url} '
               f'status={resp.status_code} ct={resp.headers.get("content-type")} '
-              f'len={len(body)} body={body[:500]!r}')
+              f'len={len(body)} body={clip(body)!r}')
         raise RuntimeError(
             f'中转 API 返回非 JSON (status={resp.status_code}, '
-            f'model={model}): {body[:200] or "空响应"}')
+            f'model={model})')
     data = json.loads(body)
     try:
         choice = data['choices'][0]
@@ -269,3 +311,123 @@ def _call_deepseek(model, messages, system, max_tokens, temperature):
         'finish_reason': finish,
         'provider': 'deepseek',
     }
+
+# ═══════════════════════════════════════════════════════════════
+#  角色主对话：同步 + 流式（route_chat / 主动消息用）
+# ═══════════════════════════════════════════════════════════════
+
+def flatten_system(system):
+    """Anthropic 的 system blocks（带 cache_control）→ OpenAI 兼容接口用的纯文本。"""
+    if isinstance(system, list):
+        return '\n\n'.join(
+            b.get('text', '') if isinstance(b, dict) else str(b) for b in system)
+    return str(system)
+
+
+def _text_only(messages):
+    """多模态 content 降级成纯文本（DeepSeek/中转不支持图片输入）。"""
+    out = []
+    for m in messages:
+        c = m.get('content')
+        if isinstance(c, list):
+            texts = [b.get('text', '') for b in c
+                     if isinstance(b, dict) and b.get('type') == 'text']
+            c = '\n'.join(t for t in texts if t) or '[图片]'
+        out.append({'role': m['role'], 'content': c})
+    return out
+
+
+def _resolve_main(model):
+    """'main' / 'fast' → 当前配置里的真实模型名，返回 (provider, model)。"""
+    provider = (_clean('LLM_PROVIDER', 'claude')).lower()
+    if model == 'main':
+        model = _clean('MODEL_MAIN')
+    elif model == 'fast':
+        model = _clean('MODEL_JP_AUX')
+    if provider == 'deepseek':
+        # 中转用设置页里专门填的模型名
+        model = _clean('DEEPSEEK_MODEL') or model
+    return provider, model
+
+
+def chat_main(model, max_tokens, system_blocks, messages):
+    """角色对话的一次完整调用。返回 (raw_text, response_or_usage)。"""
+    provider, model = _resolve_main(model)
+    if provider == 'deepseek':
+        text, usage = _call_deepseek(model, messages, system_blocks, max_tokens, None)
+        return (text or '').strip(), usage
+    api_key = _clean('ANTHROPIC_KEY')
+    if not api_key:
+        raise RuntimeError('ANTHROPIC_KEY 未设置')
+    resp, raw = anthropic_create(
+        anthropic_client(api_key), model=model, max_tokens=max_tokens,
+        system=system_blocks, messages=messages)
+    return (raw or '').strip(), resp
+
+
+def stream_main(model, max_tokens, system_blocks, messages):
+    """流式版 chat_main：逐段 yield 文本增量。调用方自己拼完整原文。"""
+    provider, model = _resolve_main(model)
+    if provider == 'deepseek':
+        yield from _stream_openai(model, messages, system_blocks, max_tokens)
+        return
+    api_key = _clean('ANTHROPIC_KEY')
+    if not api_key:
+        raise RuntimeError('ANTHROPIC_KEY 未设置')
+    client = anthropic_client(api_key)
+    kwargs = dict(model=model, max_tokens=max_tokens, system=system_blocks,
+                  messages=messages, thinking={'type': 'disabled'})
+    try:
+        stream_cm = client.messages.stream(**kwargs)
+        stream = stream_cm.__enter__()
+    except Exception as e:
+        if not _thinking_not_supported(e):
+            raise
+        kwargs.pop('thinking', None)
+        stream_cm = client.messages.stream(**kwargs)
+        stream = stream_cm.__enter__()
+    try:
+        for text in stream.text_stream:
+            if text:
+                yield text
+    finally:
+        stream_cm.__exit__(None, None, None)
+
+
+def _stream_openai(model, messages, system, max_tokens):
+    api_key = _clean('DEEPSEEK_KEY')
+    if not api_key:
+        raise RuntimeError('DEEPSEEK_KEY 未配置,无法调用 DeepSeek')
+    base_url = _clean('DEEPSEEK_BASE_URL', DEFAULT_DEEPSEEK_BASE)
+    check_base_url(base_url)
+    payload = {
+        'model': model,
+        'messages': ([{'role': 'system', 'content': flatten_system(system)}] if system else [])
+                    + _text_only(messages),
+        'max_tokens': max_tokens,
+        'stream': True,
+    }
+    resp = guarded_post(_http, f'{base_url.rstrip("/")}/chat/completions',
+                        headers={'Authorization': f'Bearer {api_key}',
+                                 'Content-Type': 'application/json'},
+                        json=payload, stream=True, timeout=TIMEOUT)
+    try:
+        if resp.status_code != 200:
+            raise RuntimeError(f'中转 API 流式请求失败 (status={resp.status_code}, '
+                               f'model={model})')
+        resp.encoding = 'utf-8'   # SSE 常不带 charset，requests 会误判成 latin-1，日文全乱码
+        for line in resp.iter_lines(decode_unicode=True):
+            if not line or not line.startswith('data:'):
+                continue
+            data = line[5:].strip()
+            if data == '[DONE]':
+                break
+            try:
+                delta = json.loads(data)['choices'][0].get('delta') or {}
+            except (ValueError, KeyError, IndexError):
+                continue
+            text = extract_content_blocks(delta.get('content') or '')
+            if text:
+                yield text
+    finally:
+        resp.close()

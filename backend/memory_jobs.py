@@ -4,7 +4,6 @@
 进程重启后 pending / 中断的 running 会继续跑，避免 daemon 线程把整轮记忆带走。
 同一时刻只处理一条，减轻连续快聊时 extractor 乱序写入。
 """
-import json
 import threading
 import time
 
@@ -49,14 +48,6 @@ def init_memory_jobs_table():
 
 def enqueue_private_extraction(user_id, user_text, assistant_text, character_id):
     return _enqueue('private', user_id, character_id, user_text, assistant_text, None)
-
-
-def enqueue_group_extraction(user_id, user_text, round_transcript, members):
-    extra = json.dumps(
-        {'round_transcript': round_transcript, 'members': members},
-        ensure_ascii=False,
-    )
-    return _enqueue('group', user_id, None, user_text, None, extra)
 
 
 def _enqueue(kind, user_id, character_id, user_text, assistant_text, extra_json):
@@ -147,25 +138,24 @@ def _claim_one():
 
 def _run_job(row):
     job_id, kind, user_id, character_id, user_text, assistant_text, extra_json, attempts = row
+    from ownership import owner_matches
+    if kind != 'private':
+        _set_status(job_id, 'skipped', 'group extraction removed')
+        print(f'[memory_jobs] skipped #{job_id}')
+        return
+    if not owner_matches(character_id, user_id):
+        _set_status(job_id, 'skipped', 'owner mismatch')
+        print(f'[memory_jobs] skipped #{job_id}')
+        return
     try:
         ok = False
-        if kind == 'group':
-            extra = json.loads(extra_json or '{}')
-            from user_memory import extract_and_save_group_memory
-            ok = extract_and_save_group_memory(
-                user_id,
-                user_text or '',
-                extra.get('round_transcript') or '',
-                extra.get('members') or [],
-            )
-        else:
-            from user_memory import extract_and_save_memory
-            ok = extract_and_save_memory(
-                user_id,
-                user_text or '',
-                assistant_text or '',
-                character_id,
-            )
+        from user_memory import extract_and_save_memory
+        ok = extract_and_save_memory(
+            user_id,
+            user_text or '',
+            assistant_text or '',
+            character_id,
+        )
         if ok:
             _set_status(job_id, 'done')
             print(f'[memory_jobs] done #{job_id}')

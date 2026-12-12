@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 // 角色编辑页 —— /character/new 是新建，/character/<id> 是编辑
-import axios from 'axios';
+import { api } from '../../services/api';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -53,8 +53,8 @@ export default function CharacterEditScreen() {
     (async () => {
       try {
         const [cRes, mRes] = await Promise.all([
-          axios.get(`${SERVER_URL}/characters/${charId}`, { timeout: 10000 }),
-          axios.get(`${SERVER_URL}/character_memory`, {
+          api.get(`${SERVER_URL}/characters/${charId}`, { timeout: 10000 }),
+          api.get(`${SERVER_URL}/character_memory`, {
             params: { character_id: charId }, timeout: 10000,
           }).catch(() => ({ data: {} })),
         ]);
@@ -107,7 +107,7 @@ export default function CharacterEditScreen() {
     setSaving(true);
     try {
       if (isNew) {
-        await axios.post(`${SERVER_URL}/characters`, {
+        await api.post(`${SERVER_URL}/characters`, {
           id, name,
           name_en: fNameEn.trim(),
           avatar_url: fAvatar,
@@ -117,7 +117,7 @@ export default function CharacterEditScreen() {
           greeting: fGreeting.trim(),
         }, { timeout: 30000 });
       } else {
-        await axios.put(`${SERVER_URL}/characters/${charId}`, {
+        await api.put(`${SERVER_URL}/characters/${charId}`, {
           name,
           name_en: fNameEn.trim(),
           avatar_url: fAvatar,
@@ -138,7 +138,7 @@ export default function CharacterEditScreen() {
 
   const reloadMems = async () => {
     try {
-      const r = await axios.get(`${SERVER_URL}/character_memory`, {
+      const r = await api.get(`${SERVER_URL}/character_memory`, {
         params: { character_id: charId },
       });
       setMems(r.data?.memories || []);
@@ -152,7 +152,7 @@ export default function CharacterEditScreen() {
     if (!content) { Alert.alert('提示', '记忆内容不能为空'); return; }
     if (isNew) { Alert.alert('提示', '先保存角色，再加背景记忆'); return; }
     try {
-      await axios.post(`${SERVER_URL}/character_memory`, {
+      await api.post(`${SERVER_URL}/character_memory`, {
         character_id: charId,
         content,
         category: mCategory,
@@ -174,7 +174,7 @@ export default function CharacterEditScreen() {
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/character_memory/${m.id}`);
+          await api.delete(`${SERVER_URL}/character_memory/${m.id}`);
           setMems(prev => prev.filter(x => x.id !== m.id));
         } catch (e: any) {
           console.warn('[character] del memory', e?.message);

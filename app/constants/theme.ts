@@ -37,56 +37,109 @@ export const WEEKDAYS = ['日','一','二','三','四','五','六'];
 export const MONTHS = ['一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月'];
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-export const DEFAULT_SERVER_URL = '';  // ★ 不硬编码，用户在设置里填自己的地址
+export const DEFAULT_SERVER_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://core.dreamlightgj.com';
 
 export let SERVER_URL = DEFAULT_SERVER_URL;
 
-// ★ 用户 ID：首次启动随机生成一次然后固化到本机
-export let FIXED_USER_ID = 'default';
+// 登录之后才有。不再在本机随机生成，也不再让人在设置里手填。
+export let FIXED_USER_ID = '';
+
+export function adoptUser(id: string) {
+  FIXED_USER_ID = id || '';
+}
+
+/** 读当前用户。用函数，避免页面拿到打包时的空值。 */
+export function activeUserId() {
+  return FIXED_USER_ID;
+}
+
+/** 正式包只接受 https。开发模式或 EXPO_PUBLIC_ALLOW_HTTP=1 才允许 http。 */
+export function allowInsecureHttp(): boolean {
+  if (process.env.EXPO_PUBLIC_ALLOW_HTTP === '1') return true;
+  return (globalThis as { __DEV__?: boolean }).__DEV__ === true;
+}
+
+/** 登录、注册、设置、恢复默认和启动时读出的地址都走这里。 */
+export function checkServerUrl(raw: string): string {
+  const text = (raw || '').trim();
+  if (!text) throw new Error('请填写后端地址');
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error(allowInsecureHttp() ? '地址必须以 http:// 或 https:// 开头' : '地址必须以 https:// 开头');
+  }
+  if (url.username || url.password) throw new Error('地址里不能带用户名或密码');
+  const https = url.protocol === 'https:';
+  const http = url.protocol === 'http:' && allowInsecureHttp();
+  if (!https && !http) {
+    throw new Error(allowInsecureHttp() ? '地址必须以 http:// 或 https:// 开头' : '地址必须以 https:// 开头');
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  const port = url.port ? `:${url.port}` : '';
+  return `${url.protocol}//${url.hostname}${port}${path === '/' ? '' : path}`;
+}
+
+export function serverOriginOf(raw: string): string {
+  return new URL(checkServerUrl(raw)).origin;
+}
+
+/** 私人缓存键，带上服务器 origin 和用户。主题和服务器地址不要用这个。 */
+export function scopedKey(name: string) {
+  let origin = '';
+  try { origin = new URL(SERVER_URL).origin; } catch { origin = SERVER_URL || ''; }
+  return `u:${encodeURIComponent(origin)}:${FIXED_USER_ID}:${name}`;
+}
+
+function legacyScopedKey(name: string) {
+  return `u:${FIXED_USER_ID}:${name}`;
+}
+
+/** 第一次读到旧键时迁到当前服务器，避免两台服务器串缓存。 */
+export async function readScoped(name: string): Promise<string | null> {
+  const next = scopedKey(name);
+  const found = await AsyncStorage.getItem(next);
+  if (found != null) return found;
+  const old = legacyScopedKey(name);
+  const legacy = await AsyncStorage.getItem(old);
+  if (legacy == null) return null;
+  await AsyncStorage.setItem(next, legacy);
+  await AsyncStorage.removeItem(old);
+  return legacy;
+}
+
+export async function writeScoped(name: string, value: string): Promise<void> {
+  await AsyncStorage.setItem(scopedKey(name), value);
+  await AsyncStorage.removeItem(legacyScopedKey(name));
+}
+
+export async function removeScoped(name: string): Promise<void> {
+  await AsyncStorage.removeItem(scopedKey(name));
+  await AsyncStorage.removeItem(legacyScopedKey(name));
+}
 
 export const setServerUrl = async (url: string) => {
-  SERVER_URL = url.replace(/\/+$/, '');
+  SERVER_URL = checkServerUrl(url);
   try { await AsyncStorage.setItem('server_url', SERVER_URL); } catch {}
+  return SERVER_URL;
 };
 
-/** ★ App 启动时 await 调用一次，把存的配置恢复出来 */
+/** 启动时只恢复服务器地址。不合法的已存地址退回默认。 */
 export async function loadAppConfig() {
   try {
-    const [s, u, uAlt] = await Promise.all([
-      AsyncStorage.getItem('server_url'),
-      AsyncStorage.getItem('user_id'),
-      AsyncStorage.getItem('gojo_user_id'),    // ★ 老代码写的这个 key,兼容读回
-    ]);
-    if (s) SERVER_URL = s;
-    // ★ user_id 双 key 兼容:任一存在就用,同时写回两个 key
-    const chosen = u || uAlt;
-    if (chosen) {
-      FIXED_USER_ID = chosen;
-      if (!u)    await AsyncStorage.setItem('user_id', chosen);
-      if (!uAlt) await AsyncStorage.setItem('gojo_user_id', chosen);
-    } else {
-      const newId = 'user_' + Math.random().toString(36).slice(2, 14);
-      await AsyncStorage.setItem('user_id', newId);
-      await AsyncStorage.setItem('gojo_user_id', newId);
-      FIXED_USER_ID = newId;
-    }
+    const saved = await AsyncStorage.getItem('server_url');
+    SERVER_URL = checkServerUrl(saved || DEFAULT_SERVER_URL);
+    if (saved && saved !== SERVER_URL) await AsyncStorage.setItem('server_url', SERVER_URL);
   } catch (e) {
     console.warn('[theme] loadAppConfig failed', e);
+    try { SERVER_URL = checkServerUrl(DEFAULT_SERVER_URL); } catch { SERVER_URL = DEFAULT_SERVER_URL; }
   }
 }
 
-/** ★ 首页/账户/日程等页面用这个拿最新 user_id ——
- *  不要直接 import FIXED_USER_ID,因为 Metro 打包器对 `export let` 的
- *  live binding 支持不稳定,导入方可能拿到的是初始值 'default',
- *  导致 /stats 用错 user_id 查不到数据。
- *  这个函数每次都直接从 AsyncStorage 读,永远拿到最新值。 */
+/** 当前登录用户。页面不要自己再生成一个 id。 */
 export async function getCurrentUserId(): Promise<string> {
-  try {
-    const u = await AsyncStorage.getItem('user_id')
-           || await AsyncStorage.getItem('gojo_user_id');
-    if (u) return u;
-  } catch {}
-  return FIXED_USER_ID || 'default';
+  return FIXED_USER_ID;
 }
 
 export function uid() { return Math.random().toString(36).slice(2); }

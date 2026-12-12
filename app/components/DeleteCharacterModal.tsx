@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import axios from 'axios';
+import { api } from '../services/api';
 import * as Crypto from 'expo-crypto';
 import { C } from '../constants/theme';
 import { deletePermanently } from '../services/characterDeletion';
@@ -33,9 +33,9 @@ export default function DeleteCharacterModal({ target, onClose, onComplete }: {
           if (mounted) { setRetry(true); setLocalOnly(true); setConfirmedId(target.id); setReady(true); }
           return;
         }
-        const { data } = await axios.get(`${target.server}/character-deletion/capabilities`, { timeout: 10000 });
+        const { data } = await api.get(`${target.server}/character-deletion/capabilities`, { timeout: 10000 });
         if (data.protocol !== 'gojo-pub-character-delete-v1') throw new Error('此后端不支持本版永久删除');
-        if (!data.admin_configured) throw new Error('服务器需先配置 CHARACTER_DELETE_ADMIN_KEY');
+        if (!data.admin_configured) throw new Error('服务器还没打开永久删除');
         if (mounted) {
           setReady(true); setServerIdentity(data.server_id); setRetry(!!state);
           if (state) setConfirmedId(target.id);

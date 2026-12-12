@@ -18,7 +18,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import axios from 'axios';
+import { api } from '../../services/api';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -39,7 +39,7 @@ import {
   View,
 } from 'react-native';
 import ChibiSprite from '../../components/ChibiSprite';
-import { C, SERVER_URL } from '../../constants/theme';
+import { C, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../../constants/theme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -50,10 +50,8 @@ const { width, height } = Dimensions.get('window');
 // 留点余量，否则第 7 列会被挤到下一行（月历看起来"歪"就是这个原因）
 const CELL_W_BIG = Math.floor((width - 60) / 7);   // 月历视图(月历 tab)
 const CELL_W_SM  = Math.floor((width - 24) / 7);   // 日期选择器 modal 里的小月历
-const USER_ID_KEY = 'gojo_user_id';
 // ★ 兜底:新装的机器 AsyncStorage 是空的,没有这个兜底 userId 会一直是空字符串,
 //   导致所有带 `if (!userId) return` 的操作(记录生理期等)静默失效
-const FIXED_USER_ID = 'user_mofpiyd7442ia7';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -424,8 +422,8 @@ export default function CalendarScreen() {
   const loadPeriod = async (uid: string) => {
     try {
       const [st, rc] = await Promise.all([
-        axios.get(`${SERVER_URL}/period/status?user_id=${uid}`),
-        axios.get(`${SERVER_URL}/period/records?user_id=${uid}`),
+        api.get(`${SERVER_URL}/period/status?user_id=${uid}`),
+        api.get(`${SERVER_URL}/period/records?user_id=${uid}`),
       ]);
       setPeriodStatus(st.data);
       setPeriodRecords(rc.data?.records || []);
@@ -435,14 +433,14 @@ export default function CalendarScreen() {
   // ★ 课程表：拉全部课程
   const loadCourses = async (uid: string) => {
     try {
-      const r = await axios.get(`${SERVER_URL}/courses`, { params: { user_id: uid }, timeout: 8000 });
+      const r = await api.get(`${SERVER_URL}/courses`, { params: { user_id: uid }, timeout: 8000 });
       setCourses(r.data?.courses || []);
     } catch (e: any) { console.warn('loadCourses', e?.message); }
   };
   // ★ 拉某一周的课程实例（课表 tab 用）
   const loadWeekInstances = async (uid: string, mon: Date) => {
     try {
-      const r = await axios.get(`${SERVER_URL}/courses/week`, {
+      const r = await api.get(`${SERVER_URL}/courses/week`, {
         params: { user_id: uid, monday: formatDate(mon) }, timeout: 8000,
       });
       setCourseInstances(r.data?.instances || []);
@@ -457,7 +455,7 @@ export default function CalendarScreen() {
       for (let offset = -1; offset <= 6; offset++) {
         const mon = addDaysD(base, offset * 7);
         try {
-          const r = await axios.get(`${SERVER_URL}/courses/week`, {
+          const r = await api.get(`${SERVER_URL}/courses/week`, {
             params: { user_id: uid, monday: formatDate(mon) }, timeout: 8000,
           });
           const arr: CourseInstance[] = r.data?.instances || [];
@@ -475,7 +473,7 @@ export default function CalendarScreen() {
   // ★ 拉放假日
   const loadDayOffs = async (uid: string) => {
     try {
-      const r = await axios.get(`${SERVER_URL}/course/day-off`, { params: { user_id: uid }, timeout: 8000 });
+      const r = await api.get(`${SERVER_URL}/course/day-off`, { params: { user_id: uid }, timeout: 8000 });
       setDayOffs(r.data?.day_offs || []);
     } catch (e: any) { console.warn('loadDayOffs', e?.message); }
   };
@@ -483,9 +481,9 @@ export default function CalendarScreen() {
   const recordPeriod = async (startDate: string, endDate?: string | null) => {
     // ★ 不再静默 return —— userId 万一还没就绪就用兜底值,
     //   之前这里直接 return 导致"点了完全没反应",连错误提示都没有
-    const uid = userId || FIXED_USER_ID;
+    const uid = userId || await getCurrentUserId();
     try {
-      await axios.post(`${SERVER_URL}/period/record`, {
+      await api.post(`${SERVER_URL}/period/record`, {
         user_id: uid, start_date: startDate, end_date: endDate || '',
       });
       await loadPeriod(uid);
@@ -499,8 +497,8 @@ export default function CalendarScreen() {
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: async () => {
         try {
-          await axios.delete(`${SERVER_URL}/period/record/${rid}`);
-          await loadPeriod(userId || FIXED_USER_ID);
+          await api.delete(`${SERVER_URL}/period/record/${rid}`);
+          await loadPeriod(userId || await getCurrentUserId());
         } catch {}
       }},
     ]);
@@ -531,12 +529,7 @@ export default function CalendarScreen() {
           vibrationPattern: [0, 250, 250, 250],
         });
       }
-      let uid = await AsyncStorage.getItem(USER_ID_KEY);
-      if (!uid) {
-        // 首次安装/换机:AsyncStorage 为空,用固定 id 并写回去
-        uid = FIXED_USER_ID;
-        try { await AsyncStorage.setItem(USER_ID_KEY, uid); } catch {}
-      }
+      const uid = await getCurrentUserId();
       setUserId(uid);
       await loadTasks(uid);
       loadPeriod(uid);
@@ -562,7 +555,7 @@ export default function CalendarScreen() {
 
   const loadTasks = async (uid: string) => {
     try {
-      const res = await axios.get(`${SERVER_URL}/tasks?user_id=${uid}`);
+      const res = await api.get(`${SERVER_URL}/tasks?user_id=${uid}`);
       if (res.data?.tasks) {
         const list: Task[] = res.data.tasks;
         setTasks(list);
@@ -585,7 +578,7 @@ export default function CalendarScreen() {
     for (const t of list) {
       if (isDailyEnded(t) && t.notification_id) {
         await cancelNotifs(t.notification_id);
-        try { await axios.put(`${SERVER_URL}/tasks/${t.id}`, { notification_id: null }); } catch {}
+        try { await api.put(`${SERVER_URL}/tasks/${t.id}`, { notification_id: null }); } catch {}
       }
     }
   };
@@ -669,7 +662,7 @@ export default function CalendarScreen() {
       }
 
       if (ids.length > 0) {
-        await axios.put(`${SERVER_URL}/tasks/${taskId}`, { notification_id: ids.join(',') });
+        await api.put(`${SERVER_URL}/tasks/${taskId}`, { notification_id: ids.join(',') });
       }
     } catch {}
   };
@@ -702,7 +695,7 @@ export default function CalendarScreen() {
 
     setShowAddSheet(false);
     try {
-      const res = await axios.post(`${SERVER_URL}/tasks`, {
+      const res = await api.post(`${SERVER_URL}/tasks`, {
         user_id: userId, title,
         category: newCategory,
         due_date: newDueDate,
@@ -714,7 +707,7 @@ export default function CalendarScreen() {
 
       // ★ DDL 自定义提前天数存本机（通知在本机调度，存本机即可）
       if (taskId && newOffsets && newOffsets.length > 0) {
-        await AsyncStorage.setItem(`task_ddl_${taskId}`, JSON.stringify(newOffsets)).catch(() => {});
+        await writeScoped(`task_ddl_${taskId}`, JSON.stringify(newOffsets)).catch(() => {});
       }
 
       if (newDueTime && taskId) {
@@ -784,11 +777,11 @@ export default function CalendarScreen() {
     setEditRepeat(task.repeat_type || 'none');
     setShowEditCat(false);
     try {
-      const note = await AsyncStorage.getItem(`task_note_${task.id}`);
+      const note = await readScoped(`task_note_${task.id}`);
       setEditNote(note || '');
     } catch { setEditNote(''); }
     try {
-      const off = await AsyncStorage.getItem(`task_ddl_${task.id}`);
+      const off = await readScoped(`task_ddl_${task.id}`);
       setEditOffsets(off ? JSON.parse(off) : null);
     } catch { setEditOffsets(null); }
     setShowEditModal(true);
@@ -800,7 +793,7 @@ export default function CalendarScreen() {
     if (!title) return;
     setShowEditModal(false);
     try {
-      await axios.put(`${SERVER_URL}/tasks/${editTask.id}`, {
+      await api.put(`${SERVER_URL}/tasks/${editTask.id}`, {
         title, category: editCategory,
         due_date: editDueDate,
         due_time: editDueTime,
@@ -809,13 +802,13 @@ export default function CalendarScreen() {
       });
       // ★ 备注存本机
       try {
-        if (editNote.trim()) await AsyncStorage.setItem(`task_note_${editTask.id}`, editNote.trim());
-        else await AsyncStorage.removeItem(`task_note_${editTask.id}`);
+        if (editNote.trim()) await writeScoped(`task_note_${editTask.id}`, editNote.trim());
+        else await removeScoped(`task_note_${editTask.id}`);
       } catch {}
       // ★ DDL 自定义提前天数存本机
       try {
-        if (editOffsets && editOffsets.length > 0) await AsyncStorage.setItem(`task_ddl_${editTask.id}`, JSON.stringify(editOffsets));
-        else await AsyncStorage.removeItem(`task_ddl_${editTask.id}`);
+        if (editOffsets && editOffsets.length > 0) await writeScoped(`task_ddl_${editTask.id}`, JSON.stringify(editOffsets));
+        else await removeScoped(`task_ddl_${editTask.id}`);
       } catch {}
       await cancelNotifs(editTask.notification_id);
       if (editDueTime) {
@@ -838,9 +831,9 @@ export default function CalendarScreen() {
         setShowEditModal(false);
         try {
           await cancelNotifs(task.notification_id);
-          await axios.delete(`${SERVER_URL}/tasks/${task.id}`);
-          await AsyncStorage.removeItem(`task_note_${task.id}`).catch(() => {});
-          await AsyncStorage.removeItem(`task_ddl_${task.id}`).catch(() => {});
+          await api.delete(`${SERVER_URL}/tasks/${task.id}`);
+          await removeScoped(`task_note_${task.id}`).catch(() => {});
+          await removeScoped(`task_ddl_${task.id}`).catch(() => {});
           setTasks(prev => prev.filter(t => t.id !== task.id));
         } catch { Alert.alert('删除失败'); }
       }},
@@ -853,10 +846,10 @@ export default function CalendarScreen() {
       if (task.repeat_type === 'daily' || task.repeat_type === 'weekly') {
         const wasDone = isTaskCompleted(task);
         const newVal = wasDone ? null : todayStr;
-        await axios.put(`${SERVER_URL}/tasks/${task.id}`, { last_completed_date: newVal });
+        await api.put(`${SERVER_URL}/tasks/${task.id}`, { last_completed_date: newVal });
         setTasks(prev => prev.map(t => t.id === task.id ? { ...t, last_completed_date: newVal } : t));
       } else {
-        await axios.put(`${SERVER_URL}/tasks/${task.id}`, { completed: !task.completed });
+        await api.put(`${SERVER_URL}/tasks/${task.id}`, { completed: !task.completed });
         setTasks(prev => prev.map(t => t.id === task.id ? { ...t, completed: !t.completed } : t));
       }
     } catch {}
@@ -921,9 +914,9 @@ export default function CalendarScreen() {
         sessions: validSessions,
       };
       if (editingCourse) {
-        await axios.put(`${SERVER_URL}/courses/${editingCourse.id}`, body);
+        await api.put(`${SERVER_URL}/courses/${editingCourse.id}`, body);
       } else {
-        await axios.post(`${SERVER_URL}/courses`, body);
+        await api.post(`${SERVER_URL}/courses`, body);
       }
       await reloadAllCourses();
     } catch (e: any) {
@@ -938,7 +931,7 @@ export default function CalendarScreen() {
       { text: '删除', style: 'destructive', onPress: async () => {
         setShowCourseEdit(false);
         try {
-          await axios.delete(`${SERVER_URL}/courses/${c.id}`);
+          await api.delete(`${SERVER_URL}/courses/${c.id}`);
           await reloadAllCourses();
         } catch { Alert.alert('删除失败'); }
       }},
@@ -948,7 +941,7 @@ export default function CalendarScreen() {
   const cancelCourseInstance = async (ins: CourseInstance) => {
     setShowCourseAction(false);
     try {
-      await axios.post(`${SERVER_URL}/course/exceptions`, {
+      await api.post(`${SERVER_URL}/course/exceptions`, {
         course_id: ins.course_id,
         session_id: ins.session_id,
         exception_date: ins.date,
@@ -963,7 +956,7 @@ export default function CalendarScreen() {
     if (!ins.exception_id) return;
     setShowCourseAction(false);
     try {
-      await axios.delete(`${SERVER_URL}/course/exceptions/${ins.exception_id}`);
+      await api.delete(`${SERVER_URL}/course/exceptions/${ins.exception_id}`);
       await reloadAllCourses();
     } catch { Alert.alert('恢复失败'); }
   };
@@ -983,7 +976,7 @@ export default function CalendarScreen() {
     if (!actionInstance) return;
     setShowResched(false);
     try {
-      await axios.post(`${SERVER_URL}/course/exceptions`, {
+      await api.post(`${SERVER_URL}/course/exceptions`, {
         course_id: actionInstance.course_id,
         session_id: actionInstance.session_id,
         exception_date: actionInstance.date,
@@ -1014,7 +1007,7 @@ export default function CalendarScreen() {
   const markDayOff = async () => {
     setShowDayMenu(false);
     try {
-      await axios.post(`${SERVER_URL}/course/day-off`, {
+      await api.post(`${SERVER_URL}/course/day-off`, {
         user_id: userId,
         off_date: dayMenuDate,
         note: '',
@@ -1030,7 +1023,7 @@ export default function CalendarScreen() {
     if (!off) return;
     setShowDayMenu(false);
     try {
-      await axios.delete(`${SERVER_URL}/course/day-off/${off.id}`);
+      await api.delete(`${SERVER_URL}/course/day-off/${off.id}`);
       await reloadAllCourses();
     } catch { Alert.alert('操作失败'); }
   };
@@ -1053,7 +1046,7 @@ export default function CalendarScreen() {
     if (!xCourseId) { Alert.alert('请选择课程'); return; }
     setShowExtra(false);
     try {
-      await axios.post(`${SERVER_URL}/course/exceptions`, {
+      await api.post(`${SERVER_URL}/course/exceptions`, {
         course_id: xCourseId,
         exception_date: formatDate(xDate),
         exception_type: 'extra',

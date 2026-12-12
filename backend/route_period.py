@@ -16,8 +16,10 @@
 经期长度取历史平均（没记结束日就按默认 5 天）。
 """
 from datetime import datetime, date, timedelta
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+
+import auth
 from config import CN_TZ
 from db import get_conn
 
@@ -163,8 +165,8 @@ def get_period_context(user_id) -> str:
 # ────────── 端点 ──────────
 
 @router.post('/period/record')
-def add_record(data: dict):
-    user_id = data.get('user_id', 'default')
+def add_record(data: dict, user: auth.User = Depends(auth.current_user)):
+    user_id = user.id
     start_s = (data.get('start_date') or '').strip()
     end_s   = (data.get('end_date') or '').strip()
     if not start_s:
@@ -183,7 +185,9 @@ def add_record(data: dict):
                 (user_id, start_d))
         row = cur.fetchone()
         if row:
-            cur.execute('UPDATE period_records SET end_date = %s WHERE id = %s', (end_d, row[0]))
+            cur.execute(
+                'UPDATE period_records SET end_date = %s WHERE id = %s AND user_id = %s',
+                (end_d, row[0], user_id))
             rid = row[0]
         else:
             cur.execute(
@@ -199,8 +203,8 @@ def add_record(data: dict):
 
 
 @router.get('/period/records')
-def list_records(user_id: str = 'default'):
-    rows = _get_records(user_id, limit=24)
+def list_records(user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    rows = _get_records(user.id, limit=24)
     return JSONResponse({'records': [{
         'id': r[0], 'start_date': str(r[1]),
         'end_date': str(r[2]) if r[2] else None,
@@ -208,11 +212,16 @@ def list_records(user_id: str = 'default'):
 
 
 @router.delete('/period/record/{record_id}')
-def delete_record(record_id: int):
+def delete_record(record_id: int, user: auth.User = Depends(auth.current_user)):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM period_records WHERE id = %s', (record_id,))
+        cur.execute('DELETE FROM period_records WHERE id = %s AND user_id = %s', (record_id, user.id))
+        if cur.rowcount == 0:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return JSONResponse({'error': 'not found'}, status_code=404)
         conn.commit()
         cur.close()
         conn.close()
@@ -222,8 +231,8 @@ def delete_record(record_id: int):
 
 
 @router.get('/period/status')
-def period_status(user_id: str = 'default'):
-    info = _compute(user_id)
+def period_status(user: auth.User = Depends(auth.current_user), user_id: str = ''):
+    info = _compute(user.id)
     if not info:
         return JSONResponse({'has_data': False,
                              'hint': '还没有记录，先记一次开始日期，两个周期后预测就准了'})

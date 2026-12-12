@@ -76,36 +76,39 @@ def create_account(user_id, name, initial_balance=0, icon='💰', sort_order=0):
         conn.close()
 
 
-def update_account(account_id, fields):
+def update_account(account_id, user_id, fields):
     cols, vals = [], []
     for k in ['name', 'initial_balance', 'icon', 'sort_order']:
         if k in fields:
             cols.append(f'{k} = %s')
             vals.append(fields[k])
     if not cols:
-        return False
-    vals.append(account_id)
+        return None
+    vals.extend([account_id, user_id])
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE accounts SET {", ".join(cols)} WHERE id = %s', vals)
+        cur.execute(f'UPDATE accounts SET {", ".join(cols)} WHERE id = %s AND user_id = %s', vals)
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
-        return True
+        return ok
     finally:
         conn.close()
 
 
-def delete_account(account_id):
+def delete_account(account_id, user_id):
     """删账户会级联删掉挂在它下面的所有 records(FK CASCADE)。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM accounts WHERE id = %s', (account_id,))
+        cur.execute('DELETE FROM accounts WHERE id = %s AND user_id = %s', (account_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 
@@ -185,12 +188,21 @@ def create_record(user_id, account_id, type_, category, desc, amount,
         '''INSERT INTO accounting_records
            (user_id, account_id, type, category, description, amount,
             record_date, record_time, is_transfer, transfer_id)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+           SELECT %s, a.id, %s, %s, %s, %s, %s, %s, %s, %s
+           FROM accounts a
+           WHERE a.id = %s AND a.user_id = %s
            RETURNING id''',
-        (user_id, account_id, type_, category, desc, float(amount),
-         record_date, record_time, bool(is_transfer), transfer_id)
+        (user_id, type_, category, desc, float(amount),
+         record_date, record_time, bool(is_transfer), transfer_id,
+         account_id, user_id)
     )
-        new_id = cur.fetchone()[0]
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return None
+        new_id = row[0]
         conn.commit()
         cur.close()
         conn.close()
@@ -199,20 +211,26 @@ def create_record(user_id, account_id, type_, category, desc, amount,
         conn.close()
 
 
-def delete_record(record_id):
-    """删一条记录。如果是转账,联动删掉配对的另一条。"""
+def delete_record(record_id, user_id):
+    """删一条记录。转账的另一条在同一条语句里一起删，而且必须属于这个用户。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('SELECT transfer_id FROM accounting_records WHERE id = %s', (record_id,))
-        row = cur.fetchone()
-        if row and row[0]:
-            cur.execute('DELETE FROM accounting_records WHERE transfer_id = %s', (row[0],))
-        else:
-            cur.execute('DELETE FROM accounting_records WHERE id = %s', (record_id,))
+        cur.execute(
+            '''WITH target AS (
+                   SELECT id, transfer_id FROM accounting_records
+                   WHERE id = %s AND user_id = %s
+               )
+               DELETE FROM accounting_records r
+               USING target t
+               WHERE r.user_id = %s
+                 AND (r.id = t.id OR (t.transfer_id IS NOT NULL AND r.transfer_id = t.transfer_id))''',
+            (record_id, user_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 
@@ -233,6 +251,12 @@ def create_transfer(user_id, from_account_id, to_account_id, amount,
         user_id, to_account_id, 'in', '转账', desc, amount,
         record_date, record_time, is_transfer=True, transfer_id=tid,
     )
+    if from_id is None or to_id is None:
+        if from_id is not None:
+            delete_record(from_id, user_id)
+        if to_id is not None:
+            delete_record(to_id, user_id)
+        return None
     return {'transfer_id': tid, 'from_record_id': from_id, 'to_record_id': to_id}
 
 

@@ -16,6 +16,7 @@
    - 加了显式 system 说明这是创意写作,进一步减少拒绝
 """
 import config
+from log_text import clip
 from character_lifecycle import character_work
 from datetime import datetime, timedelta
 from config import CN_TZ
@@ -154,7 +155,7 @@ def generate_daily_schedule(character_id, user_id, target_date=None, force=False
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed or not isinstance(parsed.get('schedule'), list):
-            print(f'[schedule] {character_id} 解析失败 (model={_model}): {raw[:200]}')
+            print(f'[schedule] {character_id} 解析失败 (model={_model}): {clip(raw)}')
             return None
 
         items = _sanitize(parsed['schedule'], character_id)

@@ -59,15 +59,15 @@ def list_courses(user_id):
         conn.close()
 
 
-def get_course(course_id):
+def get_course(course_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
         '''SELECT id, user_id, name, teacher, location, color, note,
                   semester_start, semester_end
-           FROM courses WHERE id = %s''',
-        (course_id,)
+           FROM courses WHERE id = %s AND user_id = %s''',
+        (course_id, user_id)
     )
         r = cur.fetchone()
         if not r:
@@ -136,7 +136,7 @@ def create_course(user_id, name, teacher='', location='', color='#3b82f6',
         conn.close()
 
 
-def update_course(course_id, fields):
+def update_course(course_id, user_id, fields):
     """只更新 courses 表里的字段，sessions 走单独接口。"""
     cols, vals = [], []
     for k in ['name', 'teacher', 'location', 'color', 'note',
@@ -149,39 +149,55 @@ def update_course(course_id, fields):
                 v = None
             vals.append(v)
     if not cols:
-        return False
-    vals.append(course_id)
+        return None
+    vals.extend([course_id, user_id])
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(f'UPDATE courses SET {", ".join(cols)} WHERE id = %s', vals)
+        cur.execute(f'UPDATE courses SET {", ".join(cols)} WHERE id = %s AND user_id = %s', vals)
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
-        return True
+        return ok
     finally:
         conn.close()
 
 
-def delete_course(course_id):
+def delete_course(course_id, user_id):
     # sessions / exceptions 靠 ON DELETE CASCADE 跟着删
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM courses WHERE id = %s', (course_id,))
+        cur.execute('DELETE FROM courses WHERE id = %s AND user_id = %s', (course_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 
 
-def replace_sessions(course_id, sessions):
+def replace_sessions(course_id, sessions, user_id):
     """整批替换某门课的 sessions（编辑时用）。"""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM course_sessions WHERE course_id = %s', (course_id,))
+        cur.execute(
+            '''WITH owned AS (SELECT id FROM courses WHERE id = %s AND user_id = %s),
+                    removed AS (
+                        DELETE FROM course_sessions
+                        WHERE course_id IN (SELECT id FROM owned)
+                        RETURNING 1
+                    )
+               SELECT id FROM owned''',
+            (course_id, user_id))
+        if not cur.fetchone():
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return False
         for s in (sessions or []):
             try:
                 wd = int(s.get('weekday'))
@@ -201,20 +217,29 @@ def replace_sessions(course_id, sessions):
         conn.commit()
         cur.close()
         conn.close()
+        return True
     finally:
         conn.close()
 
 
-def add_session(course_id, weekday, start_time, end_time, weeks=''):
+def add_session(course_id, weekday, start_time, end_time, weeks='', user_id=None):
     conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(
         '''INSERT INTO course_sessions (course_id, weekday, start_time, end_time, weeks)
-           VALUES (%s, %s, %s, %s, %s) RETURNING id''',
-        (course_id, int(weekday), start_time, end_time, weeks or '')
+           SELECT c.id, %s, %s, %s, %s FROM courses c
+           WHERE c.id = %s AND c.user_id = %s
+           RETURNING id''',
+        (int(weekday), start_time, end_time, weeks or '', course_id, user_id)
     )
-        new_id = cur.fetchone()[0]
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return None
+        new_id = row[0]
         conn.commit()
         cur.close()
         conn.close()
@@ -223,14 +248,19 @@ def add_session(course_id, weekday, start_time, end_time, weeks=''):
         conn.close()
 
 
-def delete_session(session_id):
+def delete_session(session_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM course_sessions WHERE id = %s', (session_id,))
+        cur.execute(
+            '''DELETE FROM course_sessions
+               WHERE id = %s AND course_id IN (SELECT id FROM courses WHERE user_id = %s)''',
+            (session_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 
@@ -276,7 +306,7 @@ def list_exceptions(user_id, start_date=None, end_date=None):
         conn.close()
 
 
-def create_exception(course_id, exception_date, exception_type,
+def create_exception(course_id, exception_date, exception_type, user_id,
                      session_id=None, new_date=None,
                      new_start_time=None, new_end_time=None,
                      new_location='', note=''):
@@ -287,12 +317,20 @@ def create_exception(course_id, exception_date, exception_type,
         '''INSERT INTO course_exceptions
            (course_id, session_id, exception_date, exception_type,
             new_date, new_start_time, new_end_time, new_location, note)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
-        (course_id, session_id, exception_date, exception_type,
+           SELECT c.id, %s, %s, %s, %s, %s, %s, %s, %s
+           FROM courses c WHERE c.id = %s AND c.user_id = %s
+           RETURNING id''',
+        (session_id, exception_date, exception_type,
          new_date or None, new_start_time, new_end_time,
-         new_location, note)
+         new_location, note, course_id, user_id)
     )
-        new_id = cur.fetchone()[0]
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return None
+        new_id = row[0]
         conn.commit()
         cur.close()
         conn.close()
@@ -301,14 +339,20 @@ def create_exception(course_id, exception_date, exception_type,
         conn.close()
 
 
-def delete_exception(exception_id):
+def delete_exception(exception_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM course_exceptions WHERE id = %s', (exception_id,))
+        cur.execute(
+            '''DELETE FROM course_exceptions e
+               USING courses c
+               WHERE e.id = %s AND e.course_id = c.id AND c.user_id = %s''',
+            (exception_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 
@@ -365,14 +409,16 @@ def create_day_off(user_id, off_date, note=''):
         conn.close()
 
 
-def delete_day_off(day_off_id):
+def delete_day_off(day_off_id, user_id):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute('DELETE FROM course_day_off WHERE id = %s', (day_off_id,))
+        cur.execute('DELETE FROM course_day_off WHERE id = %s AND user_id = %s', (day_off_id, user_id))
+        ok = cur.rowcount > 0
         conn.commit()
         cur.close()
         conn.close()
+        return ok
     finally:
         conn.close()
 

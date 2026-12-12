@@ -14,24 +14,28 @@
   - anthropic SDK 会自动读 ANTHROPIC_BASE_URL 环境变量,支持中转
 """
 import os
-import anthropic
+import ai_client
 import config
+from log_text import clip
+import route_chat
 from character_lifecycle import character_work
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+
+import auth
+import rate_limit
 
 from ai_client import anthropic_create
 from config import EMOTIONS, TTS_PROVIDER, DEFAULT_CHARACTER_ID
 from db import get_conn
 from utils import ingest_model_output, finalize_user_messages
-from tts import tts_to_b64
-from prompt import build_system_blocks, log_cache_usage
+from prompt import CharacterMissing, build_system_blocks, log_cache_usage
 from user_memory import (
     save_short_memory, get_short_memory,
     update_chat_days,
 )
 from memory_jobs import enqueue_private_extraction
-from characters import get_character
+from characters import get_owned_character
 from tasks import (
     find_duplicate_task,
     find_and_delete_tasks_by_keyword,
@@ -71,9 +75,7 @@ def _get_claude_client():
             else:
                 base_url = ds_base
     
-    if base_url:
-        return anthropic.Anthropic(api_key=key, base_url=base_url, timeout=60)
-    return anthropic.Anthropic(api_key=key, timeout=60)
+    return ai_client.anthropic_client(key, base_url or None)
 
 
 def _get_main_model():
@@ -100,7 +102,7 @@ def _extract_pending_tx(result: dict, user_id: str):
                 'date': pt.get('date'),
                 'time': pt.get('time'),
             }
-            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {desc}')
+            print(f'[{user_id}] 💰 [image] 检测到待确认记账 {typ} ¥{amt} {clip(desc)}')
             return out
     except Exception as e:
         print(f'[{user_id}] [image] pending_transaction 解析失败:{e}')
@@ -109,7 +111,7 @@ def _extract_pending_tx(result: dict, user_id: str):
 
 @router.post('/chat/image')
 @character_work
-def chat_image(data: dict):
+def chat_image(data: dict, user: auth.User = Depends(auth.current_user)):
     """
     接收图片（base64）+ 可选文字（caption），让 Claude Vision 识别后回复。
     请求体：
@@ -121,9 +123,14 @@ def chat_image(data: dict):
       "text": "看这个！"              // 可选 caption
     }
     """
-    user_id      = data.get('user_id', 'default')
-    character_id = data.get('character_id', DEFAULT_CHARACTER_ID)
-    image_b64    = data.get('image_base64', '')
+    user_id      = user.id
+    character_id = data.get('character_id') or ''
+    char = get_owned_character(character_id, user_id)
+    if not char:
+        return JSONResponse({'error': 'not found'}, status_code=404)
+    image_b64    = data.get('image_base64', '') or ''
+    if len(image_b64) > 6_000_000:
+        return JSONResponse({'error': 'image too large'}, status_code=413)
     media_type   = data.get('media_type', 'image/jpeg')
     user_text    = (data.get('text') or '').strip()
     is_video     = bool(data.get('is_video'))
@@ -132,19 +139,24 @@ def chat_image(data: dict):
     raw_images = data.get('images')
     images = []
     if isinstance(raw_images, list) and raw_images:
+        total = 0
         for it in raw_images[:6]:
-            d = (it or {}).get('data')
-            if d:
-                images.append({'data': d, 'media_type': it.get('media_type') or 'image/jpeg'})
+            d = (it or {}).get('data') if isinstance(it, dict) else ''
+            if not isinstance(d, str) or not d:
+                continue
+            total += len(d)
+            if len(d) > 6_000_000 or total > 6_000_000:
+                return JSONResponse({'error': 'image too large'}, status_code=413)
+            images.append({'data': d, 'media_type': it.get('media_type') or 'image/jpeg'})
     elif image_b64:
         images.append({'data': image_b64, 'media_type': media_type})
 
     if not images:
         return JSONResponse({'error': 'no image'}, status_code=400)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user_id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     total_days = update_chat_days(user_id)
     short_memories = get_short_memory(user_id, 6, character_id)
@@ -195,8 +207,14 @@ def chat_image(data: dict):
     messages.append({'role': 'user', 'content': user_content})
 
     # 用 caption 做背景记忆检索（聊到甜食的照片→召回喜久福那条）
+    limited = rate_limit.reject(rate_limit.CHAT, user_id)
+    if limited:
+        return limited
     recall_query = user_text if user_text else ''
-    system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    try:
+        system_blocks = build_system_blocks(user_id, character_id, recall_query)
+    except CharacterMissing:
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     # ── 调用 Claude Vision ──
     # ★ v3: 每次调用现取 client + model,读 App 里最新配置
@@ -214,7 +232,7 @@ def chat_image(data: dict):
             )
             log_cache_usage(f'image:{character_id}', response)
             raw = (raw or '').strip()
-            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {raw[:120]}...')
+            print(f'[{user_id}][{character_id}] 图像尝试 {attempt+1} ({_model}): {clip(raw)}')
             _visible, parsed, state = ingest_model_output(raw)
             if state:
                 try:
@@ -254,8 +272,7 @@ def chat_image(data: dict):
         enqueue_private_extraction(user_id, user_text, full_jp, character_id)
 
     voice_id = char.get('voice_id')
-    for m in msgs:
-        m['audio_b64'] = tts_to_b64(m['jp'], emotion, voice_id)
+    route_chat._attach_audio(msgs, emotion, voice_id)
 
     kind = 'video' if is_video else 'image'
     print(f'[TTS:{TTS_PROVIDER}] {character_id} {kind}({len(images)}帧) emotion={emotion} segs={len(msgs)}')
@@ -311,7 +328,7 @@ def chat_image(data: dict):
                     same_title = reminder_data['content']
                 else:
                     task_id, _notif, same_title = similar
-                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{same_title}」，跳过新建：{reminder_data["content"]}')
+                    print(f'[{user_id}] 🔁 同时段已有相近提醒「{clip(same_title)}」，跳过新建：{clip(reminder_data["content"])}')
                 reminder_data['task_id'] = task_id
                 reminder_data['duplicate'] = True
             else:

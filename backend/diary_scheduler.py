@@ -1,30 +1,34 @@
-"""日记常驻排程(多角色 + 留言反应)
+"""日记常驻排程(多用户 + 留言反应)
 
-之前:只有 gojo 会写日记 / 偷看,写死 DIARY_CHARACTER
-现在:遍历所有角色,每人各自:
-  1. 可能写日记(概率 12%,一天最多 1 篇)
-  2. 可能偷看你日记(概率 18%,一天最多 1 次)
-  3. ★ 可能发现你留在他日记下的评论 → 主动反应
-     反应 = 生成一条 proactive_msg + push
-
-节奏(每 3 小时醒一次):
-  - N 个角色 × 3 种行为 = 每次 tick N×3 个骰要掷
-  - 概率控制得住,不会一次触发多条
-  - 留言反应最能"制造惊喜",但也用 LLM skip 机制避免打扰
+每一轮只看最近 DIARY_ACTIVE_DAYS 天里聊过天的（用户, 角色）。
+每人每个角色沿用原来的频率：写日记概率 12%，一天最多 1 篇；
+偷看概率 18%，一天最多 1 次。一轮里真正动笔的日记不超过
+DIARY_MAX_PER_TICK，多出来的留到下一轮。
 """
+import os
 import threading
 import time
 import random
 from character_lifecycle import character_work
-from datetime import datetime
-from config import CN_TZ, MODEL_JP_AUX
+from datetime import datetime, timedelta
+import config
+from config import CN_TZ
+from log_text import clip
 
 import db_diary
 import diary_engine
-from characters import list_characters
 
-# 目前单用户,以后扩展改这里
-TARGET_USER = 'user_mofpiyd7442ia7'
+
+def _env_int(name, default):
+    try:
+        value = int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        value = int(default)
+    return value if value > 0 else int(default)
+
+
+DIARY_ACTIVE_DAYS = _env_int('DIARY_ACTIVE_DAYS', '7')
+DIARY_MAX_PER_TICK = _env_int('DIARY_MAX_PER_TICK', '20')
 
 TICK_SECONDS = 3 * 3600
 WRITE_CHANCE = 0.12
@@ -43,36 +47,56 @@ def _today_start():
     return n.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _get_active_character_ids():
-    """拿所有角色 id 列表。以后要过滤"已激活"角色可以加逻辑。"""
+def _active_pairs():
+    """最近几天里聊过天的（用户, 角色）。按用户和角色排序，方便下一轮接着写。"""
+    since = _now() - timedelta(days=DIARY_ACTIVE_DAYS)
     try:
-        chars = list_characters()
-        return [c['id'] for c in chars]
+        from db import get_conn
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                '''SELECT user_id, character_id
+                   FROM short_memory
+                   WHERE timestamp >= %s
+                     AND COALESCE(user_id, '') <> ''
+                     AND COALESCE(character_id, '') <> ''
+                   GROUP BY user_id, character_id
+                   ORDER BY user_id, character_id''',
+                (since,),
+            )
+            rows = cur.fetchall()
+            cur.close()
+            return rows
+        finally:
+            conn.close()
     except Exception as e:
-        print(f'[diary_scheduler] 拉角色列表失败:{e}')
+        print(f'[diary_scheduler] 拉活跃对话失败:{e}')
         return []
 
 
-def _maybe_write_diary(character_id):
-    """按概率 + 每日上限,决定这个角色要不要写日记。"""
-    if db_diary.count_char_diaries_since(character_id, TARGET_USER, _today_start()) >= 1:
-        return
-    last = db_diary.get_last_char_diary_time(character_id, TARGET_USER)
+def _maybe_write_diary(character_id, user_id):
+    """按概率 + 每日上限,决定这个角色要不要写日记。真的动笔才返回 True。"""
+    if db_diary.count_char_diaries_since(character_id, user_id, _today_start()) >= 1:
+        return False
+    last = db_diary.get_last_char_diary_time(character_id, user_id)
     if last is not None:
         try:
             hours = (datetime.utcnow() - last.replace(tzinfo=None)).total_seconds() / 3600
             if hours < 20:
-                return
+                return False
         except Exception:
             pass
     if random.random() < WRITE_CHANCE:
         try:
-            diary_engine.generate_char_diary(character_id, TARGET_USER)
+            diary_engine.generate_char_diary(character_id, user_id)
         except Exception as e:
             print(f'[diary_scheduler] {character_id} 写日记出错:{e}')
+        return True
+    return False
 
 
-def _maybe_peek_diary(character_id):
+def _maybe_peek_diary(character_id, user_id):
     """按概率 + 每日上限,决定这个角色要不要偷看你日记。"""
     since_today = _today_start()
     try:
@@ -82,7 +106,7 @@ def _maybe_peek_diary(character_id):
             cur = conn.cursor()
             cur.execute(
             'SELECT COUNT(*) FROM diary_visit WHERE character_id=%s AND user_id=%s AND visited_at >= %s',
-            (character_id, TARGET_USER, since_today)
+            (character_id, user_id, since_today)
         )
             cnt = cur.fetchone()[0]
             cur.close()
@@ -96,12 +120,12 @@ def _maybe_peek_diary(character_id):
 
     if random.random() < PEEK_CHANCE:
         try:
-            diary_engine.peek_user_diary(character_id, TARGET_USER, visited_at=_now())
+            diary_engine.peek_user_diary(character_id, user_id, visited_at=_now())
         except Exception as e:
             print(f'[diary_scheduler] {character_id} 偷看出错:{e}')
 
 
-def _maybe_react_to_comments(character_id):
+def _maybe_react_to_comments(character_id, user_id):
     """★ 新:扫描留在这个角色日记下的未发现评论,让 LLM 决定要不要主动反应。
 
     机制:
@@ -112,7 +136,7 @@ def _maybe_react_to_comments(character_id):
     3. 所有处理过的留言标 discovered=true (skip 也算发现过,避免每 tick 重复看)
     """
     try:
-        comments = db_diary.get_undiscovered_comments(character_id, TARGET_USER, limit=5)
+        comments = db_diary.get_undiscovered_comments(character_id, user_id, limit=5)
     except Exception as e:
         print(f'[diary_scheduler] {character_id} 拉未发现留言出错:{e}')
         return
@@ -122,7 +146,7 @@ def _maybe_react_to_comments(character_id):
     print(f'[diary_scheduler] {character_id} 发现 {len(comments)} 条未反应的留言')
     for cid, diary_content, comment_content in comments:
         try:
-            _generate_comment_reaction(character_id, diary_content, comment_content, comment_id=cid)
+            _generate_comment_reaction(character_id, user_id, diary_content, comment_content, comment_id=cid)
         except Exception as e:
             print(f'[diary_scheduler] {character_id} 反应留言 #{cid} 出错:{e}')
         # 无论有没有反应,都 mark 一下(免得每次 tick 重复触发)
@@ -133,14 +157,12 @@ def _maybe_react_to_comments(character_id):
 
 
 @character_work
-def _generate_comment_reaction(character_id, diary_content, comment_content, comment_id, revisit_count=0):
+def _generate_comment_reaction(character_id, user_id, diary_content, comment_content, comment_id, revisit_count=0):
     """让 LLM 判断这条留言值不值得主动反应,并生成一句话推送给用户。
 
     revisit_count: 第几次追加反应(0=首次,1=第一次追加,...)
     """
-    import anthropic
-    from ai_client import anthropic_create
-    from config import ANTHROPIC_KEY
+    from ai_client import create_chat
     from characters import get_character
     from user_memory import get_short_memory, get_bond_memories, save_short_memory, save_bond_memory
     from character_relations import get_relations_text
@@ -149,18 +171,19 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 
     char = get_character(character_id)
     if not char:
+        print(f'[diary_scheduler] 角色 {character_id} 不存在，跳过留言反应')
         return
     char_name = char['name']
     voice_id = char.get('voice_id')
 
     # 拉一点上下文让 LLM 判断关系状态
     try:
-        shorts = get_short_memory(TARGET_USER, 4, character_id)
+        shorts = get_short_memory(user_id, 4, character_id)
         recent = '\n'.join(f'{"她" if r=="user" else "我"}:{c}' for r, c in shorts) if shorts else '(最近没聊)'
     except Exception:
         recent = ''
     try:
-        bonds = get_bond_memories(TARGET_USER, character_id, kind='between', limit=6)
+        bonds = get_bond_memories(user_id, character_id, kind='between', limit=6)
         bond_text = '\n'.join(f'- {b[1]}' for b in bonds) if bonds else '(还没什么共同的事)'
     except Exception:
         bond_text = ''
@@ -221,10 +244,8 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 如果反应完还是气不过 → 上面 jp/zh/emotion 照给,同时 still_bothering=true, revisit_after_hours=数字, revisit_context="..."'''
 
     try:
-        claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=60)
-        _resp, raw = anthropic_create(
-            claude_client,
-            model=MODEL_JP_AUX,
+        raw, _usage = create_chat(
+            model=config.get_setting('MODEL_JP_AUX'),
             max_tokens=800,
             messages=[{'role': 'user', 'content': prompt}],
         )
@@ -232,7 +253,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
         from utils import extract_json
         parsed = extract_json(raw)
         if not parsed:
-            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {raw[:80]}')
+            print(f'[diary_scheduler] 留言 #{comment_id} 反应解析失败: {clip(raw)}')
             return
         if parsed.get('skip'):
             print(f'[diary_scheduler] 留言 #{comment_id} {char_name} skip: {parsed.get("reason","")}')
@@ -254,13 +275,13 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
 
         # 存 proactive_msg (kind='diary_react')
         mid, ts = proactive_msg.add_proactive_msg(
-            character_id, TARGET_USER, 'diary_react', jp, zh, emotion, audio_b64, created_at=now
+            character_id, user_id, 'diary_react', jp, zh, emotion, audio_b64, created_at=now
         )
-        print(f'[diary_scheduler] ✅ {char_name} 对留言 #{comment_id} 反应 → msg #{mid}: {jp[:40]}')
+        print(f'[diary_scheduler] ✅ {char_name} 对留言 #{comment_id} 反应 → msg #{mid}: {clip(jp)}')
 
         # 塞短记忆
         try:
-            save_short_memory(TARGET_USER, 'assistant', jp, character_id)
+            save_short_memory(user_id, 'assistant', jp, character_id)
         except Exception:
             pass
 
@@ -272,7 +293,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
                 bond_text = f'她在我日记下留言「{comment_snippet}」,我回她「{reaction_snippet}」'
             else:
                 bond_text = f'她那条日记留言「{comment_snippet}」我还没消气,第{revisit_count+1}次跟她说「{reaction_snippet}」'
-            save_bond_memory(TARGET_USER, character_id, 'between', bond_text)
+            save_bond_memory(user_id, character_id, 'between', bond_text)
         except Exception as e:
             print(f'[diary_scheduler] 反应→bond 写入失败:{e}')
 
@@ -291,7 +312,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
                     f'source_comment_id={comment_id}] {r_ctx}'
                 )
                 pid = db_promise.add_promise(
-                    character_id=character_id, user_id=TARGET_USER,
+                    character_id=character_id, user_id=user_id,
                     trigger_kind='once', trigger_at=trigger_at,
                     context=packed_ctx,
                     origin_text=f'留言「{comment_content[:80]}」+ 我回「{jp[:80]}」'
@@ -304,7 +325,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
         try:
             import push_notify
             push_notify.push_to_user(
-                TARGET_USER,
+                user_id,
                 title=char_name,
                 body=zh or jp,
                 data={'type': 'proactive', 'character_id': character_id, 'source': 'diary_react'},
@@ -316,7 +337,7 @@ def _generate_comment_reaction(character_id, diary_content, comment_content, com
         print(f'[diary_scheduler] 留言反应生成出错: {e}')
 
 
-def _maybe_generate_schedule(character_id):
+def _maybe_generate_schedule(character_id, user_id):
     """★ 每天给角色生成一份日程。已有就跳过,所以一天只会真正生成一次。
 
     挂在 diary_scheduler 的 tick 里(每 3 小时一次),
@@ -324,31 +345,37 @@ def _maybe_generate_schedule(character_id):
     """
     try:
         import schedule_engine
-        schedule_engine.ensure_today(character_id, TARGET_USER)
+        schedule_engine.ensure_today(character_id, user_id)
     except Exception as e:
         print(f'[diary_scheduler] {character_id} 生成日程出错:{e}')
 
 
 def _tick():
-    """一次 tick:遍历所有角色,每人各自 3 种行为"""
-    char_ids = _get_active_character_ids()
-    if not char_ids:
-        return
-    for cid in char_ids:
+    """一次 tick：最近聊过天的每个（用户, 角色）各走一遍。写日记有全服上限。"""
+    import auth
+    from ownership import owner_matches
+    writes_left = DIARY_MAX_PER_TICK
+    for user_id, cid in _active_pairs():
+        if not auth.user_is_active(user_id):
+            print('[diary_scheduler] 账号已停用，跳过日记')
+            continue
+        if not owner_matches(cid, user_id):
+            continue
         try:
-            _maybe_generate_schedule(cid)     # ★ 先确保今天有日程
+            _maybe_generate_schedule(cid, user_id)
         except Exception as e:
             print(f'[diary_scheduler] {cid} 日程 tick 出错:{e}')
         try:
-            _maybe_write_diary(cid)
+            if writes_left > 0 and _maybe_write_diary(cid, user_id):
+                writes_left -= 1
         except Exception as e:
             print(f'[diary_scheduler] {cid} 写日记 tick 出错:{e}')
         try:
-            _maybe_peek_diary(cid)
+            _maybe_peek_diary(cid, user_id)
         except Exception as e:
             print(f'[diary_scheduler] {cid} 偷看 tick 出错:{e}')
         try:
-            _maybe_react_to_comments(cid)
+            _maybe_react_to_comments(cid, user_id)
         except Exception as e:
             print(f'[diary_scheduler] {cid} 反应留言 tick 出错:{e}')
 
@@ -374,15 +401,11 @@ def start_diary_scheduler():
     print('[diary_scheduler] 日记常驻排程已启动(多角色 + 留言反应)')
 
 
-# ══════════════════════════════════════════════════════════
-# 开 App 补偿:仅补 gojo(保持兼容),暂不改
-# ══════════════════════════════════════════════════════════
-
-DIARY_CHARACTER = 'gojo'  # 补偿检查的默认角色(兼容原接口)
-
-
-def catch_up(user_id=TARGET_USER, character_id=DIARY_CHARACTER):
-    """补偿检查(单角色,兼容老接口)。多角色 tick 已经能覆盖。"""
+def catch_up(user_id, character_id):
+    """补偿检查一个用户的一个角色。没有角色 id 就不写。"""
+    from ownership import owner_matches
+    if not user_id or not character_id or not owner_matches(character_id, user_id):
+        return {'wrote': False, 'peeked': False}
     result = {'wrote': False, 'peeked': False}
     try:
         if db_diary.count_char_diaries_since(character_id, user_id, _today_start()) < 1:

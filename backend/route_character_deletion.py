@@ -6,17 +6,36 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from psycopg2.errors import LockNotAvailable, DeadlockDetected
 
+import auth
 from character_deletion import PurgeBlocked, get_receipt, purge_character
+from characters import get_owned_character
 from db import get_conn
 
 router = APIRouter()
 
 
-def require_delete_admin(x_character_delete_key: str = Header(default='')):
+def _bearer(authorization: str | None) -> str:
+    if not authorization:
+        return ''
+    parts = authorization.split(' ', 1)
+    if len(parts) != 2 or parts[0].lower() != 'bearer' or not parts[1].strip():
+        return ''
+    return parts[1].strip()
+
+
+def require_delete_admin(
+    authorization: str | None = Header(default=None),
+    x_character_delete_key: str = Header(default=''),
+):
+    """管理员令牌或服务器删除凭证，二选一。凭证仍然只放在环境变量里。"""
+    user = auth.resolve_token(_bearer(authorization))
+    if user is not None and user.is_admin:
+        return
     expected = os.environ.get('CHARACTER_DELETE_ADMIN_KEY', '')
     if len(expected) < 32:
         raise HTTPException(503, '服务器未配置永久删除管理凭证（至少32字符）')
-    if not hmac.compare_digest(x_character_delete_key.encode(), expected.encode()):
+    provided = x_character_delete_key or ''
+    if not hmac.compare_digest(provided.encode(), expected.encode()):
         raise HTTPException(403, '永久删除需要服务器管理凭证')
 
 
@@ -26,7 +45,7 @@ class DeleteRequest(BaseModel):
     confirm_all_users: bool
 
 
-@router.get('/character-deletion/capabilities')
+@router.get('/character-deletion/capabilities', dependencies=[Depends(require_delete_admin)])
 def capabilities():
     conn = get_conn()
     try:
@@ -63,11 +82,8 @@ def deletion_result(operation_id: uuid.UUID):
 
 
 @router.get('/characters/{character_id}/deletion-state')
-def deletion_state(character_id: str):
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute('SELECT 1 FROM character_tombstones WHERE character_id=%s', (character_id,))
-            return {'character_id': character_id, 'deleted': cur.fetchone() is not None}
-    finally:
-        conn.close()
+def deletion_state(character_id: str, user: auth.User = Depends(auth.current_user)):
+    # 墓碑没有主人。角色还在且属于当前用户才返回；其余情况一律 404，避免枚举已删除 id。
+    if not get_owned_character(character_id, user.id):
+        raise HTTPException(404, 'not found')
+    return {'character_id': character_id, 'deleted': False}

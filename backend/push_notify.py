@@ -53,6 +53,26 @@ def save_token(user_id, token):
         conn.close()
 
 
+def delete_token(user_id, token) -> int:
+    """只删这一条、并且必须属于这个用户。别的人的设备不动。"""
+    if not user_id or not token:
+        return 0
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            'DELETE FROM push_token WHERE user_id=%s AND token=%s',
+            (user_id, token),
+        )
+        removed = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        return removed
+    finally:
+        conn.close()
+
+
 def get_tokens(user_id):
     conn = get_conn()
     try:
@@ -77,6 +97,10 @@ def push_to_user(user_id, title, body, data=None):
 
 def _send_to_user(user_id, title, body, data=None):
     """给某用户的所有设备推一条通知。静默失败（推送不该拖垮主流程）。"""
+    import auth
+    if not auth.user_is_active(user_id):
+        print('[push] 账号已停用，跳过推送')
+        return
     tokens = get_tokens(user_id)
     if not tokens:
         print(f'[push] {user_id} 没有已注册的设备，跳过推送')
@@ -99,6 +123,6 @@ def _send_to_user(user_id, title, body, data=None):
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 _ = resp.read()
-            print(f'[push] ✅ 已推送给 {user_id}：{title} - {body[:20]}')
+            print(f'[push] ✅ 已推送给 {user_id}')
         except Exception as e:
-            print(f'[push] 推送失败（{token[:20]}...）：{e}')
+            print(f'[push] 推送失败：{e}')

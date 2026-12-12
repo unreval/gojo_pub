@@ -2,7 +2,7 @@
 // SERVER_URL 用户可以在"设置"页里改；USER_ID 首次运行随机生成一次然后固化。
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_SERVER_URL, uid } from '../constants/theme';
+import { DEFAULT_SERVER_URL } from '../constants/theme';
 
 const KEY_SERVER = 'gojo_server_url';
 const KEY_USER = 'gojo_user_id';
@@ -29,11 +29,7 @@ export function useServerConfig() {
         cachedServerUrl = s;
         setServerUrlState(s);
       }
-      let currentUid = u;
-      if (!currentUid) {
-        currentUid = 'user_' + uid();
-        await AsyncStorage.setItem(KEY_USER, currentUid);
-      }
+      const currentUid = u || '';
       cachedUserId = currentUid;
       setUserIdState(currentUid);
       setLoading(false);

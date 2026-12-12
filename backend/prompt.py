@@ -415,15 +415,17 @@ context 里写清楚为什么触发,让【触发那一刻的你】知道要说�
 
 ★ 记账、提醒、取消、承诺可以并存，该有的字段都给。绝不能因为加了 pending_transaction 就漏 reminder。'''
 
+class CharacterMissing(LookupError):
+    """拼 prompt 时角色不存在。接口回 404，后台任务应跳过。"""
+
+
 def _build_prompt_parts(user_id, character_id=DEFAULT_CHARACTER_ID, user_message='', extra_suffix=''):
     # ── 1. 角色定义 ──
     char = get_character(character_id)
     if not char:
-        print(f'[prompt] ⚠️ DB 里找不到角色 {character_id}，回退到默认角色')
-        default_char = get_character(DEFAULT_CHARACTER_ID)
-        core_prompt = default_char['core_prompt'] if default_char else ''
-    else:
-        core_prompt = char['core_prompt']
+        print(f'[prompt] 角色 {character_id} 不存在，停止拼 prompt')
+        raise CharacterMissing(character_id)
+    core_prompt = char['core_prompt']
 
     # ── 2. 角色背景记忆 ──
     recalls = retrieve_character_memory(character_id, user_message, limit=4)

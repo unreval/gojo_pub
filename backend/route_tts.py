@@ -8,19 +8,21 @@
 /rag/status  ：看向量检索有没有启用
 /rag/backfill：启用 RAG 后，把历史记忆补上向量（一次性，可重复调）
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+import auth
+import rate_limit
 import config
-from characters import get_character
-from tts import tts_to_b64
+from characters import get_owned_character
+from tts import max_chars, tts_to_b64
 import memory_search
 
 router = APIRouter()
 
 
 @router.post('/tts/resynth')
-def resynth(data: dict):
+def resynth(data: dict, user: auth.User = Depends(auth.current_user)):
     """请求体：{ text: 日语原文, character_id: 'gojo', emotion: '平静'(可选) }"""
     text = (data.get('text') or '').strip()
     character_id = data.get('character_id') or ''
@@ -28,10 +30,12 @@ def resynth(data: dict):
 
     if not text:
         return JSONResponse({'error': 'no text'}, status_code=400)
+    if len(text) > max_chars():
+        return JSONResponse({'error': 'text too long'}, status_code=413)
 
-    char = get_character(character_id)
+    char = get_owned_character(character_id, user.id)
     if not char:
-        return JSONResponse({'error': f'character {character_id} not found'}, status_code=404)
+        return JSONResponse({'error': 'not found'}, status_code=404)
 
     # ★ 角色没单独配音色时，回退到设置页里的全局默认 FISH_VOICE_ID
     voice_id = (char.get('voice_id') or '').strip()
@@ -46,17 +50,19 @@ def resynth(data: dict):
     if not (config.get_setting('FISH_KEY') or '').strip():
         return JSONResponse({'error': 'FISH_KEY 未配置'}, status_code=503)
 
+    limited = rate_limit.reject(rate_limit.TTS, user.id)
+    if limited:
+        return limited
     audio = tts_to_b64(text, emotion, voice_id)
     if not audio:
         # TTS 失败（并发超限/额度问题/key 无效）——前端提示稍后再试即可
         return JSONResponse({'error': 'tts_failed', 'audio_b64': ''}, status_code=503)
 
-    print(f'[resynth] {character_id} | {text[:24]}')
     return JSONResponse({'audio_b64': audio, 'emotion': emotion})
 
 
 @router.get('/rag/status')
-def rag_status():
+def rag_status(user: auth.User = Depends(auth.require_admin)):
     return JSONResponse({
         'use_rag': memory_search._use_rag(),
         'vector_ready': memory_search.is_vector_ready(),
@@ -68,6 +74,9 @@ def rag_status():
 
 
 @router.post('/rag/backfill')
-def rag_backfill(data: dict = None):
+def rag_backfill(data: dict = None, user: auth.User = Depends(auth.require_admin)):
+    limited = rate_limit.reject(rate_limit.ADMIN, user.id)
+    if limited:
+        return limited
     limit = int((data or {}).get('limit', 500))
     return JSONResponse(memory_search.backfill_embeddings(limit))

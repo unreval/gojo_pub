@@ -26,7 +26,7 @@ import os
 import json
 import time
 import threading
-import requests
+import ai_client
 from db import get_conn
 
 DEFAULT_EMBED_BASE = 'https://open.bigmodel.cn/api/paas/v4'
@@ -161,13 +161,14 @@ def embed(text: str):
     payload = {'model': _embed_model(), 'input': text[:2000],
                'dimensions': _embed_dim()}
     try:
-        r = requests.post(url, headers=headers, json=payload, timeout=15)
+        from net_guard import guarded_post
+        r = guarded_post(ai_client.http(), url, headers=headers, json=payload, timeout=15)
         # 部分中转不支持 dimensions，去掉再试一次
         if r.status_code == 400 and 'dimension' in (r.text or '').lower():
             payload.pop('dimensions', None)
-            r = requests.post(url, headers=headers, json=payload, timeout=15)
+            r = guarded_post(ai_client.http(), url, headers=headers, json=payload, timeout=15)
         if r.status_code != 200:
-            print(f'[rag] embedding 失败 {r.status_code}: {r.text[:150]}')
+            print(f'[rag] embedding 失败 {r.status_code}')
             return None
         return r.json()['data'][0]['embedding']
     except Exception as e:

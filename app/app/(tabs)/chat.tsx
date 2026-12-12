@@ -2,7 +2,7 @@ import DeleteCharacterModal, { DeleteTarget } from '../../components/DeleteChara
 import { DeleteState, pendingDeletions } from '../../services/characterStorage';
 // 聊天 tab —— 角色列表
 // 点角色 → 进单聊；点 ➕ → 新建角色；长按 → 编辑/删除
-import axios from 'axios';
+import { api } from '../../services/api';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -10,7 +10,7 @@ import {
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, SERVER_URL, FIXED_USER_ID } from '../../constants/theme';
+import { C, SERVER_URL, activeUserId } from '../../constants/theme';
 
 interface Character {
   id: string;
@@ -34,9 +34,9 @@ export default function ChatListScreen() {
 
   const load = async () => {
     setErr('');
-    setPending(await pendingDeletions(SERVER_URL, FIXED_USER_ID));
+    setPending(await pendingDeletions(SERVER_URL, activeUserId()));
     try {
-      const res = await axios.get(`${SERVER_URL}/characters`, { timeout: 10000 });
+      const res = await api.get(`${SERVER_URL}/characters`, { timeout: 10000 });
       setChars(res.data?.characters || []);
     } catch (e: any) {
       console.warn('[chat] load characters', e?.message);
@@ -48,7 +48,7 @@ export default function ChatListScreen() {
     (async () => { setLoading(true); await load(); setLoading(false); })();
   }, []));
 
-  const del = (c: Character) => setTarget({ ...c, server: SERVER_URL, user: FIXED_USER_ID });
+  const del = (c: Character) => setTarget({ ...c, server: SERVER_URL, user: activeUserId() });
 
   const longPress = (c: Character) => {
     Alert.alert(c.name, undefined, [

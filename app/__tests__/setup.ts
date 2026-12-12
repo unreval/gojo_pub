@@ -12,6 +12,32 @@ jest.mock('expo-notifications', () => ({
   getPresentedNotificationsAsync: jest.fn(async () => []),
   cancelScheduledNotificationAsync: jest.fn(async () => {}),
   dismissNotificationAsync: jest.fn(async () => {}),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[device]' })),
 }));
-jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock('axios', () => {
+  const remember = (kind: string) => (fn: (config: unknown) => unknown) => {
+    const bag = ((globalThis as { __axiosHandlers?: Record<string, unknown[]> }).__axiosHandlers ||= {});
+    (bag[kind] ||= []).push(fn);
+    return 0;
+  };
+  const api = {
+    get: jest.fn(),
+    post: jest.fn(),
+    put: jest.fn(),
+    delete: jest.fn(),
+    interceptors: {
+      request: { use: jest.fn(remember('request')) },
+      response: { use: jest.fn(remember('response')) },
+    },
+  };
+  return { ...api, create: () => api };
+});
+jest.mock('expo-secure-store', () => {
+  const mem = new Map<string, string>();
+  return {
+    getItemAsync: jest.fn(async (key: string) => mem.get(key) ?? null),
+    setItemAsync: jest.fn(async (key: string, value: string) => { mem.set(key, value); }),
+    deleteItemAsync: jest.fn(async (key: string) => { mem.delete(key); }),
+  };
+}, { virtual: true });
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'b2e34ba6-0919-44a1-8bc0-c3b8e5e843ce' }));

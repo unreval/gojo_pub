@@ -8,7 +8,7 @@ import json
 import uuid
 
 from psycopg2 import sql
-from character_lifecycle import FENCE_KEY, member_ids
+from character_lifecycle import FENCE_KEY
 from db import get_conn
 
 DIRECT_TABLES = (
@@ -23,6 +23,7 @@ PERSONAL_TABLES = (
     'settings', 'user_stats', 'tasks', 'accounts', 'accounting_records',
     'user_diary', 'push_token', 'period_records', 'courses', 'course_sessions',
     'course_exceptions', 'course_day_off',
+    'users', 'auth_sessions', 'invite_codes',
 )
 METADATA_TABLES = ('character_tombstones', 'character_deletion_meta')
 
@@ -123,6 +124,7 @@ def _preflight(cur):
         ('accounting_records', 'accounts', 'FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE'),
         ('course_sessions', 'courses', 'FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE'),
         ('course_exceptions', 'courses', 'FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE'),
+        ('auth_sessions', 'users', 'FOREIGN KEY (user_id) REFERENCES users(id)'),
     }
     if set(cur.fetchall()) - allowed_fk:
         raise PurgeBlocked('unreviewed foreign key/cascade')
@@ -131,20 +133,11 @@ def _preflight(cur):
     if cur.fetchone():
         raise PurgeBlocked('orphan diary comment ownership requires review')
     cur.execute('SELECT id, kind, character_id, extra_json FROM memory_jobs ORDER BY id')
-    groups = []
     for job_id, kind, cid, raw in cur.fetchall():
         if kind == 'private' and cid is not None and raw is None:
             continue
-        if kind != 'group':
-            raise PurgeBlocked(f'unrecognized memory job #{job_id}')
-        try:
-            payload = json.loads(raw)
-            if set(payload) != {'members', 'round_transcript'} or not isinstance(payload['round_transcript'], str):
-                raise ValueError('shape')
-            groups.append((job_id, member_ids(payload['members'])))
-        except (ValueError, TypeError, KeyError):
-            raise PurgeBlocked(f'unrecognized legacy group job #{job_id}') from None
-    return present, groups
+        raise PurgeBlocked(f'unrecognized memory job #{job_id}')
+    return present
 
 
 def _receipt(row):
@@ -180,7 +173,7 @@ def purge_character(character_id, operation_id, *, lock_timeout_ms=5000):
                 if any(r[0] != character_id for r in rows):
                     raise PurgeBlocked('operation id already belongs to another character')
                 return _receipt(rows[0])
-            present, groups = _preflight(cur)
+            present = _preflight(cur)
             cur.execute('SELECT 1 FROM characters WHERE id=%s', (character_id,))
             if not cur.fetchone():
                 # Permit deleting old hidden characters only with known owned rows.
@@ -195,8 +188,7 @@ def purge_character(character_id, operation_id, *, lock_timeout_ms=5000):
             cur.execute('''UPDATE bond_memory SET linked_fact_id=NULL WHERE linked_fact_id IN
                            (SELECT id FROM long_memory WHERE character_id=%s)''', (character_id,))
             counts['detached_fact_links'] = cur.rowcount
-            group_ids = [job for job, ids in groups if character_id in ids]
-            delete('memory_jobs', 'character_id=%s OR id=ANY(%s)', (character_id, group_ids))
+            delete('memory_jobs', 'character_id=%s', (character_id,))
             delete('diary_book', "owner=%s AND owner<>'user'", (character_id,))
             for table in DIRECT_TABLES:
                 delete(table, 'character_id=%s', (character_id,))
