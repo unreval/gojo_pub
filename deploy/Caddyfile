@@ -31,3 +31,37 @@
 		}
 	}
 }
+
+www.dreamlightgj.com {
+	redir https://dreamlightgj.com{uri} permanent
+}
+
+dreamlightgj.com {
+	root * /srv/dreamlight-web
+	encode gzip zstd
+
+	# 说明里没有指定 HSTS 的时长。这里用一年，并覆盖子域名。
+	# 如果还有必须走 HTTP 的子域名，上线前去掉 includeSubDomains。
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://cdn.dreamlightgj.com; font-src 'self'; connect-src 'self' https://core.dreamlightgj.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# 除了带哈希的 /_astro 资源，其余响应不缓存。
+		# 页面路由没有 .html 后缀，所以不能只按扩展名匹配 HTML。
+		Cache-Control "no-cache"
+	}
+
+	@assets path /_astro/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	handle {
+		try_files {path} {path}.html {path}/index.html
+		file_server
+	}
+
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
+}
