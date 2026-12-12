@@ -7,7 +7,8 @@
 // 交互：顶部切角色 · 点卡片修改 · 长按遗忘 · 背景模块可手动添加
 import { api } from '../services/api';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, {useCallback, useState, useMemo} from 'react';
+import { usePageColors, type PageColors } from '../theme/pageColors';
 import {
   ActivityIndicator,
   Alert,
@@ -23,7 +24,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { C, SERVER_URL, activeUserId } from '../constants/theme';
+import { SERVER_URL, activeUserId } from '../constants/theme';
 
 
 interface Character { id: string; name: string; avatar_url?: string | null; }
@@ -73,6 +74,7 @@ const isToday = (ts?: string | null) => {
 };
 
 export default function MemoryScreen() {
+  const { C, s } = usePageStyles();
   const [chars, setChars] = useState<Character[]>([]);
   const [charId, setCharId] = useState<string>('gojo');
   const [facts, setFacts] = useState<FactMem[]>([]);
@@ -236,7 +238,7 @@ export default function MemoryScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={C.card} />
+      <StatusBar barStyle={C.status} backgroundColor={C.card} />
 
       {/* 顶部 */}
       <View style={s.header}>
@@ -410,7 +412,14 @@ export default function MemoryScreen() {
   );
 }
 
-const s = StyleSheet.create({
+function usePageStyles() {
+  const C = usePageColors();
+  const s = useMemo(() => makeStyles(C), [C]);
+  return { C, s };
+}
+
+function makeStyles(C: PageColors) {
+  return StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'flex-end',
     paddingHorizontal: 20, paddingTop: Platform.OS === 'ios' ? 56 : 44, paddingBottom: 12,
@@ -531,3 +540,4 @@ const s = StyleSheet.create({
   modalBtnPrimary: { backgroundColor: C.accent },
   modalBtnPrimaryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
 });
+}

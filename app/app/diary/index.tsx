@@ -6,12 +6,13 @@
 // ★ 每一步都加了 console.log,以后再出问题打开 adb logcat 或 Metro 就能立刻定位
 import { api } from '../../services/api';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, {useCallback, useState, useMemo} from 'react';
+import { usePageColors, type PageColors } from '../../theme/pageColors';
 import {
   ActivityIndicator, Platform, ScrollView, StatusBar,
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
-import { C, SERVER_URL, activeUserId } from '../../constants/theme';
+import { SERVER_URL, activeUserId } from '../../constants/theme';
 
 
 
@@ -32,6 +33,7 @@ function pickAvatar(id: string): string {
 const AVATAR_BORDER_COLORS = ['#3b82f6', '#60a5fa', '#A78BFA', '#F59E0B', '#E8A0BF', '#34D399'];
 
 export default function DiaryHomeScreen() {
+  const { C, s } = usePageStyles();
   const router = useRouter();
   const [characters, setCharacters] = useState<CharacterMeta[]>([]);
   const [myTitle, setMyTitle] = useState('我的日记');
@@ -93,7 +95,7 @@ export default function DiaryHomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={C.card} />
+      <StatusBar barStyle={C.status} backgroundColor={C.card} />
       <View style={s.header}>
         <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>‹</Text>
@@ -165,7 +167,14 @@ export default function DiaryHomeScreen() {
   );
 }
 
-const s = StyleSheet.create({
+function usePageStyles() {
+  const C = usePageColors();
+  const s = useMemo(() => makeStyles(C), [C]);
+  return { C, s };
+}
+
+function makeStyles(C: PageColors) {
+  return StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: C.card,
     paddingHorizontal: 12, paddingTop: Platform.OS === 'ios' ? 50 : 40,
@@ -193,3 +202,4 @@ const s = StyleSheet.create({
   arrow: { color: C.textMute, fontSize: 22, marginLeft: 8 },
   hint: { color: C.textMute, fontSize: 11, textAlign: 'center', marginTop: 8 },
 });
+}

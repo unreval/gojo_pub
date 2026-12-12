@@ -4,6 +4,7 @@
 import { api } from '../services/api';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePageColors, type PageColors } from '../theme/pageColors';
 import {
   ActivityIndicator, Alert, Dimensions, Keyboard, Modal, Platform,
   Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput,
@@ -11,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // ★ 底部三键 / 手势条适配
 import ChibiSprite from '../components/ChibiSprite';
-import { C, CATEGORIES, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
+import { CATEGORIES, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
 const INSIGHT_TTL_MS    = 30 * 60 * 1000;   // 30 分钟内不重复请求
 
 // ══════════════════════════════════════════════
@@ -70,6 +71,7 @@ const nowHHMM  = () => {
 
 // ══════════════════════════════════════════════
 export default function AccountingScreen() {
+  const { C, s } = usePageStyles();
   const [userId, setUserId] = useState<string>('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [records, setRecords]   = useState<Record[]>([]);
@@ -193,7 +195,7 @@ export default function AccountingScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle={C.status} backgroundColor={C.bg} />
 
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.headerRow}>
@@ -369,6 +371,7 @@ function AddRecordModal({
   accounts: Account[]; userId: string;
   defaultAccountId: number | null; onSaved: () => void;
 }) {
+  const { C, s } = usePageStyles();
   const kbH = useKeyboardHeight();
   const insets = useSafeAreaInsets();   // ★ 底部三键 / 手势条   // ★ 键盘高度
   const [mode, setMode] = useState<AddMode>('out');
@@ -560,6 +563,7 @@ function AccountsManageModal({
   visible: boolean; onClose: () => void;
   accounts: Account[]; userId: string; onChanged: () => void;
 }) {
+  const { C, s } = usePageStyles();
   const kbH = useKeyboardHeight();
   const insets = useSafeAreaInsets();   // ★ 底部三键 / 手势条   // ★ 键盘高度
   const [name, setName] = useState('');
@@ -698,7 +702,14 @@ function AccountsManageModal({
 // ══════════════════════════════════════════════
 //  样式
 // ══════════════════════════════════════════════
-const s = StyleSheet.create({
+function usePageStyles() {
+  const C = usePageColors();
+  const s = useMemo(() => makeStyles(C), [C]);
+  return { C, s };
+}
+
+function makeStyles(C: PageColors) {
+  return StyleSheet.create({
   content:        { padding: 20, paddingTop: Platform.OS === 'ios' ? 60 : 50, paddingBottom: 40 },
   headerRow:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   pageTitle:      { color: C.text, fontSize: 22, fontWeight: '700' },
@@ -792,3 +803,4 @@ const s = StyleSheet.create({
   acctDelBtn:     { width: 28, height: 28, borderRadius: 14, backgroundColor: C.expense + '22', alignItems: 'center', justifyContent: 'center' },
   acctDelText:    { color: C.expense, fontSize: 16, fontWeight: '700' },
 });
+}

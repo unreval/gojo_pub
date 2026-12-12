@@ -22,6 +22,7 @@ import { api } from '../services/api';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePageColors, type PageColors } from '../theme/pageColors';
 import {
   ActivityIndicator,
   Alert,
@@ -39,7 +40,7 @@ import {
   View,
 } from 'react-native';
 import ChibiSprite from '../components/ChibiSprite';
-import { C, SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
+import { SERVER_URL, getCurrentUserId, readScoped, removeScoped, writeScoped } from '../constants/theme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -309,6 +310,7 @@ function leadingEmptyCells(y: number, m: number): number {
 }
 
 export default function CalendarScreen() {
+  const { C, s } = usePageStyles();
   const [tasks, setTasks]         = useState<Task[]>([]);
   const [loading, setLoading]     = useState(true);
   const [userId, setUserId]       = useState('');
@@ -1215,7 +1217,7 @@ export default function CalendarScreen() {
 
   return (
     <View style={{flex:1, backgroundColor:C.bg}}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle={C.status} backgroundColor={C.bg} />
 
       {/* ── 头部：标题 + 视图切换 ── */}
       <View style={s.header}>
@@ -2057,7 +2059,7 @@ export default function CalendarScreen() {
       {/* ═══ 编辑全屏 Modal ═══ */}
       <Modal visible={showEditModal} transparent={false} animationType="slide">
         <View style={s.editFull}>
-          <StatusBar barStyle="light-content" backgroundColor={C.card} />
+          <StatusBar barStyle={C.status} backgroundColor={C.card} />
           <View style={s.editHeader}>
             <TouchableOpacity style={s.editBack} onPress={() => setShowEditModal(false)}>
               <Text style={s.editBackText}>←  返回</Text>
@@ -2692,6 +2694,7 @@ function TaskRow({ task, onPress, onCheck, done }: {
   onCheck: (t: Task) => void;
   done?: boolean;
 }) {
+  const { C, s } = usePageStyles();
   const catColor = CATEGORY_COLORS[task.category] || '#6366f1';
   const days = daysUntil(task.due_date);
   const isDaily = task.repeat_type === 'daily';
@@ -2772,7 +2775,14 @@ function TaskRow({ task, onPress, onCheck, done }: {
   );
 }
 
-const s = StyleSheet.create({
+function usePageStyles() {
+  const C = usePageColors();
+  const s = useMemo(() => makeStyles(C), [C]);
+  return { C, s };
+}
+
+function makeStyles(C: PageColors) {
+  return StyleSheet.create({
   header: {
     flexDirection:'row', justifyContent:'space-between', alignItems:'center',
     paddingHorizontal:20, paddingTop:52, paddingBottom:8,
@@ -3264,3 +3274,4 @@ const s = StyleSheet.create({
   },
   xCourseChipText: { color:C.text, fontSize:13 },
 });
+}
