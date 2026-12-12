@@ -1,4 +1,6 @@
 fastapi>=0.110.0
+# 1.46 把 get_logger 的 version / logger_provider 改成仅关键字参数，FastAPI 0.165 仍按位置传入，异常响应会变成 500。
+opentelemetry-api>=1.44.0,<1.46
 uvicorn[standard]>=0.29.0
 anthropic>=0.40.0
 psycopg2-binary>=2.9.9

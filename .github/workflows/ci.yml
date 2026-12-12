@@ -23,14 +23,14 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
       - name: 安装依赖
-        run: pip install -r requirements.txt -r tests/requirements.txt
+        run: pip install -r requirements.lock -r tests/requirements.lock
 
       - name: 运行测试
         env:
@@ -40,12 +40,30 @@ jobs:
           TEST_POSTGRES_ADMIN_DSN: postgresql://gojo@127.0.0.1:5432/postgres
         run: pytest -q
 
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: 安装并测试
+        run: npm ci && npm test
+
   compose:
     name: compose
     needs: tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 生成 deploy/.env
         run: |
